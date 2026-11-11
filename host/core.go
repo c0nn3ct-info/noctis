@@ -751,7 +751,8 @@ func (s *supervisor) start(core Core, raw json.RawMessage) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if iface := s.boundInterface(); iface != "" {
+	iface := s.boundInterface()
+	if iface != "" {
 		// Surfaced in the extension's log view either way: binding outbounds to
 		// the wrong adapter is invisible from the browser side (the core starts,
 		// the SOCKS port binds, and every dial then goes nowhere), and so is not
@@ -761,6 +762,11 @@ func (s *supervisor) start(core Core, raw json.RawMessage) (int, error) {
 			s.helperLog("bind_interface=%s", iface)
 		} else {
 			s.helperLog("bind_interface=%s not applied: %v", iface, err)
+		}
+	}
+	if p, ok := core.(serverAddressPinner); ok {
+		if p2, err := p.PinServerAddresses(patched, iface, s.helperLog); err == nil {
+			patched = p2
 		}
 	}
 	// Enable the Clash API for live traffic stats on cores that support it. The

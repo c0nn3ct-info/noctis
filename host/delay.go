@@ -127,10 +127,14 @@ func (s *supervisor) delay(args delayArgs) (*delayResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("delay: %w", err)
 	}
-	if iface := s.boundInterface(); iface != "" {
+	iface := s.boundInterface()
+	if iface != "" {
 		if bound, err := core.InjectBindInterface(cfg, iface); err == nil {
 			cfg = bound
 		}
+	}
+	if pinned, err := core.PinServerAddresses(cfg, iface, s.helperLog); err == nil {
+		cfg = pinned
 	}
 
 	delaySlots <- struct{}{}

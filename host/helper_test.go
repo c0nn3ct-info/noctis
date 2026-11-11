@@ -26,6 +26,9 @@ func TestMain(m *testing.M) {
 		fakeCoreMain()
 		return
 	}
+	// Starting a core asks 1.1.1.1 for the proxy server's address. Tests stay
+	// off the network unless they swap the lookups themselves.
+	directLookup = answeringDirectLookup
 	os.Exit(m.Run())
 }
 
