@@ -2,8 +2,11 @@
 # Usage:
 #   $env:NOCTIS_EXT_ID='<extension-id>'; iwr -useb https://noctis.c0nn3ct.info/windows.ps1 | iex
 #   # optionally choose cores: $env:NOCTIS_CORES='sing-box,xray' (default: all)
-# Or, if you have the script saved locally:
-#   .\windows.ps1 -ExtensionId <extension-id> -Cores sing-box,xray
+# Or, if you have the script saved locally (from the folder that holds it):
+#   powershell -ExecutionPolicy Bypass -File .\windows.ps1 -ExtensionId <extension-id> -Cores sing-box,xray
+# `iex` runs a string and no execution policy applies to it. A saved .ps1 is a
+# file downloaded from the internet, which both Restricted and RemoteSigned
+# refuse, so a bare `.\windows.ps1` stops before its first line.
 
 [CmdletBinding()]
 param(
@@ -56,6 +59,32 @@ $repo = 'c0nn3ct-info/noctis'
 # $script:Step stays $null until the arguments have been validated, so a usage
 # error is not dressed up as an install failure.
 $script:Step = $null
+
+# Whether an error is the connection failing rather than the server answering.
+# An HTTP status (404, 403) is an answer and gets no network hint: the request
+# got through. Walks inner exceptions, since a step may wrap the original.
+function Test-NetworkFailure($e) {
+  while ($e) {
+    if ($e -is [System.Net.WebException]) {
+      # 5.1: a WebException carrying a response is an HTTP error status.
+      return ($null -eq $e.Response)
+    }
+    if ($e.GetType().FullName -eq 'System.Net.Http.HttpRequestException') {
+      # 7.x: StatusCode is set when the server answered with an error status.
+      $status = $e.PSObject.Properties['StatusCode']
+      return (-not ($status -and $status.Value))
+    }
+    if ($e -is [System.IO.IOException] -or
+        $e -is [System.Net.Sockets.SocketException] -or
+        $e -is [System.TimeoutException] -or
+        $e -is [System.Threading.Tasks.TaskCanceledException]) {
+      return $true
+    }
+    $e = $e.InnerException
+  }
+  return $false
+}
+
 function Write-InstallFailure($err) {
   if (-not $script:Step) { return }
   $msg = "$($err.Exception.Message)"
@@ -84,8 +113,20 @@ error=$msg
 "@
   Write-Host ''
   Write-Host "Installation failed at step `"$script:Step`"."
+  if (Test-NetworkFailure $err.Exception) {
+    # A download that sits at 0 bytes and then times out, or one cut off midway,
+    # is what a provider-level block looks like from here: some networks block
+    # or throttle GitHub's release downloads and Cloudflare-hosted sites. The
+    # person cannot tell that from a timeout message, and a VPN is the fix that
+    # actually worked for the people who reported it.
+    Write-Host 'The connection failed or stalled. Some networks block or throttle'
+    Write-Host 'github.com and Cloudflare. Turn on a VPN or switch networks, then'
+    Write-Host 'run the same command again.'
+    Write-Host ''
+  }
   Write-Host "Please report it - it takes a minute:"
   Write-Host "  https://github.com/$repo/issues/new?template=install_failure.yml"
+  Write-Host '  or email the block below to help@c0nn3ct.info'
   try {
     Set-Clipboard -Value $report
     Write-Host 'The block below is already on your clipboard - paste it into the form.'
@@ -103,7 +144,7 @@ trap { Write-InstallFailure $_; break }
 # which is terminating and ignores the preference. Raised from a `finally` it
 # also replaces whatever error the `try` was already carrying, so a failed
 # download was reported as a failed delete and the real cause never reached the
-# report at all. Swallow everything here; a leftover file in %TEMP% is not worth
+# report at all. Swallow everything here; a leftover staging file is not worth
 # one line of a bug report.
 function Remove-Temp($path) {
   if (-not $path) { return }
@@ -191,12 +232,50 @@ if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+') {
   exit 1
 }
 
+# Where the install lives, and where it stages downloads: never %TEMP%.
+#
+# A profile whose account name is shorter than its 8.3 alias (a Cyrillic or
+# other non-ASCII name gets a hashed alias like "FF6D~1", a dotted one like
+# "a.bcde" gets "A5055~1.BCD") gets %TEMP% and %TMP% in that short form, and
+# only those two. The FileSystem
+# provider then rejects paths under it although they exist (PowerShell issue
+# #21070, open, 5.1 through 7.x; the "An object at the specified path
+# C:\Users\DA657~1.RYA does not exist" of our #37): Remove-Item fails with
+# -LiteralPath too, and nothing guarantees the rest of the provider-backed
+# cmdlets this script runs on those paths. %LOCALAPPDATA% keeps the long form
+# on the same profiles, so the staging area sits next to the install instead.
+#
+# Should %LOCALAPPDATA% carry an alias after all, expand it: .NET's GetFullPath
+# does on the versions that resolve short names, and Scripting.FileSystemObject
+# returns the folder's long path where it does not. Neither is measured on such
+# a profile; both are no-ops on a path without a "~N" segment.
+function Get-LongPath($path) {
+  if ($path -notmatch '~[0-9]') { return $path }
+  try {
+    $full = [System.IO.Path]::GetFullPath($path)
+    if ($full -notmatch '~[0-9]') { return $full }
+  } catch { }
+  try {
+    $fso = New-Object -ComObject Scripting.FileSystemObject
+    $full = $fso.GetFolder($path).Path
+    if ($full) { return $full }
+  } catch { }
+  return $path
+}
+
+$script:Step = 'install folder'
+$installDir = Join-Path (Get-LongPath $env:LOCALAPPDATA) 'Noctis'
+New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+# Dot-prefixed and per run: Stop-NoctisProcesses matches executables under
+# $installDir, and nothing is ever started from here.
+$workDir = Join-Path $installDir (".install-" + [guid]::NewGuid())
+
 # Pinned core versions — single source of truth served alongside this script.
 # Override $env:NOCTIS_CORES_ENV_URL to test against a local copy.
 $script:Step = "core version pins"
 $coresEnvUrl = if ($env:NOCTIS_CORES_ENV_URL) { $env:NOCTIS_CORES_ENV_URL } else { 'https://noctis.c0nn3ct.info/cores.env' }
 $pins = @{}
-$tmpEnv = Join-Path $env:TEMP ("noctis-cores-" + [guid]::NewGuid() + ".env")
+$tmpEnv = Join-Path $installDir (".cores-" + [guid]::NewGuid() + ".env")
 try {
   # -OutFile writes the raw bytes regardless of the served content-type; reading
   # back with Get-Content -Raw decodes to text. Fetching into .Content instead
@@ -207,7 +286,10 @@ try {
 } catch {
   # throw, not Write-Error + exit: only the trap builds the report block, and
   # exiting here left the person with one red line and nothing to paste.
-  throw "Failed to fetch core version pins ($coresEnvUrl): $($_.Exception.Message)"
+  # The original rides along as the inner exception, so the report can still
+  # tell a stalled connection from an HTTP error.
+  throw (New-Object System.Exception(
+    "Failed to fetch core version pins ($coresEnvUrl): $($_.Exception.Message)", $_.Exception))
 } finally {
   Remove-Temp $tmpEnv
 }
@@ -231,9 +313,6 @@ if (-not $singboxVersion -or -not $xrayVersion -or -not $mihomoVersion) {
 $singboxVersion = $singboxVersion -replace '^v', ''   # bare in the asset name, v-tagged in the URL
 $xrayVersion    = 'v' + ($xrayVersion   -replace '^v', '')
 $mihomoVersion  = 'v' + ($mihomoVersion -replace '^v', '')
-
-$installDir = Join-Path $env:LOCALAPPDATA 'Noctis'
-New-Item -ItemType Directory -Force -Path $installDir | Out-Null
 
 # Stop any helper/core still running from the install dir so the (locked) .exe
 # files can be overwritten; the browser respawns the helper from the new build.
@@ -291,7 +370,7 @@ $xarch = if ($arch -eq 'arm64') { 'arm64-v8a' } else { '64' }
 $archive = "noctis-host-$tag-windows-$arch.zip"
 $url     = "https://github.com/$repo/releases/download/$tag/$archive"
 
-$tmp = Join-Path $env:TEMP ("noctis-" + [guid]::NewGuid())
+$tmp = $workDir
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 $stage = Join-Path $tmp 'stage'
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
