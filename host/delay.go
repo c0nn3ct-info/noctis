@@ -34,6 +34,9 @@ type delayArgs struct {
 	Config    json.RawMessage `json:"config"`
 	URL       string          `json:"url"`
 	TimeoutMs int             `json:"timeoutMs"`
+	// Core names the engine the config is for; empty is sing-box. xray takes a
+	// different path (delay_xray.go): it has no delay API to ask.
+	Core string `json:"core,omitempty"`
 }
 
 type delayResult struct {
@@ -111,6 +114,13 @@ func testerConfig(raw []byte, addr, secret string) ([]byte, error) {
 var delayHTTP = &http.Client{}
 
 func (s *supervisor) delay(args delayArgs) (*delayResult, error) {
+	switch args.Core {
+	case "", "sing-box":
+	case "xray":
+		return s.delayViaXray(args)
+	default:
+		return nil, fmt.Errorf("delay: core %q not supported", args.Core)
+	}
 	core := singBoxCore{}
 	bin, err := core.Locate()
 	if err != nil {

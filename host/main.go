@@ -17,7 +17,7 @@ import (
 
 // Multi-core helper: hello reports `cores` (+ per-core versions). The extension
 // treats a missing `cores` field in the hello ack as a pre-multi-core helper.
-var hostVersion = "1.4.1"
+var hostVersion = "1.5.0"
 
 type incomingMsg struct {
 	ID   string          `json:"id"`
@@ -312,8 +312,9 @@ func dispatch(msg *incomingMsg, sup *supervisor, logger *log.Logger) ack {
 				// reads as outdated, not incompatible. "local-rule-sets" lets it
 				// name sing-box categories SagerNet does not publish, since this
 				// helper builds them from the geo databases (geo_ruleset.go).
-				// "delay" measures a server through sing-box itself (delay.go).
-				"features": []string{"fetch", "route", "interfaces", "diagnostics", "local-rule-sets", "delay"},
+				// "delay" measures a server through sing-box itself (delay.go);
+				// "delay-xray" through xray, for servers sing-box cannot run.
+				"features": []string{"fetch", "route", "interfaces", "diagnostics", "local-rule-sets", "delay", "delay-xray"},
 			},
 		}
 	case "cores":

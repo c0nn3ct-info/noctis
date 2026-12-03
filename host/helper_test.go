@@ -11,6 +11,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -40,6 +41,7 @@ func TestMain(m *testing.M) {
 //	               "dieafterbind" (bind, then exit(7) on its own) |
 //	               "exitbeforebind" (print test_log, exit(1) without binding)
 //	test_log:      line printed to stdout and stderr after startup
+//
 // fakeTester emulates a `delay` tester instance: no inbound, a Clash API. The
 // first outbound's test_delay picks the answer: "ok" (42ms), "timeout",
 // "garbage" (not JSON), "zero" (a 200 with no delay), "exit" (log a fatal line
@@ -92,6 +94,56 @@ func fakeTester(doc, exp map[string]any) {
 	_ = http.ListenAndServe(addr, mux)
 }
 
+// fakeSocks answers one SOCKS5 CONNECT (no auth) and splices the connection
+// to the requested target, so a request through the fake core's port reaches
+// a test server for real.
+func fakeSocks(c net.Conn) {
+	defer c.Close()
+	buf := make([]byte, 262)
+	if _, err := io.ReadFull(c, buf[:2]); err != nil {
+		return
+	}
+	if _, err := io.ReadFull(c, buf[:buf[1]]); err != nil {
+		return
+	}
+	_, _ = c.Write([]byte{5, 0})
+	if _, err := io.ReadFull(c, buf[:4]); err != nil {
+		return
+	}
+	var host string
+	switch buf[3] {
+	case 1:
+		if _, err := io.ReadFull(c, buf[:4]); err != nil {
+			return
+		}
+		host = net.IP(buf[:4]).String()
+	case 3:
+		if _, err := io.ReadFull(c, buf[:1]); err != nil {
+			return
+		}
+		n := int(buf[0])
+		if _, err := io.ReadFull(c, buf[:n]); err != nil {
+			return
+		}
+		host = string(buf[:n])
+	default:
+		return
+	}
+	if _, err := io.ReadFull(c, buf[:2]); err != nil {
+		return
+	}
+	port := int(buf[0])<<8 | int(buf[1])
+	up, err := net.Dial("tcp", net.JoinHostPort(host, fmt.Sprint(port)))
+	if err != nil {
+		_, _ = c.Write([]byte{5, 5, 0, 1, 0, 0, 0, 0, 0, 0})
+		return
+	}
+	defer up.Close()
+	_, _ = c.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
+	go func() { _, _ = io.Copy(up, c) }()
+	_, _ = io.Copy(c, up)
+}
+
 func fakeCoreMain() {
 	args := os.Args[1:]
 	if len(args) > 0 && (args[0] == "version" || args[0] == "-v") {
@@ -135,6 +187,10 @@ func fakeCoreMain() {
 					if p, ok := m["listen_port"].(float64); ok && p > 0 {
 						port = int(p)
 					}
+					// xray names it `port`.
+					if p, ok := m["port"].(float64); ok && p > 0 {
+						port = int(p)
+					}
 				}
 			}
 		}
@@ -151,6 +207,10 @@ func fakeCoreMain() {
 				c, err := ln.Accept()
 				if err != nil {
 					return
+				}
+				if behavior == "socks" {
+					go fakeSocks(c)
+					continue
 				}
 				c.Close()
 			}
