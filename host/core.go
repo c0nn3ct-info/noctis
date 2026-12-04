@@ -379,12 +379,48 @@ type supervisor struct {
 	// geo is the active profile's own geo databases, carried on start/reload
 	// like bindPref.
 	geo geoURLs
+	// listenPort is the port the user fixed for the core's listener so apps
+	// outside the browser can rely on it; 0 picks a free one on every start.
+	// Carried on start/reload like bindPref.
+	listenPort int
 }
 
 func (s *supervisor) setBindPref(pref string) {
 	s.mu.Lock()
 	s.bindPref = pref
 	s.mu.Unlock()
+}
+
+func (s *supervisor) setListenPort(port int) {
+	if port < 0 || port > 65535 {
+		port = 0
+	}
+	s.mu.Lock()
+	s.listenPort = port
+	s.mu.Unlock()
+}
+
+// corePort is the port the next core listens on: the fixed one when the user
+// set it, else a free one. A fixed port someone else holds is refused here:
+// waitReady only dials the port, so a foreign listener on it would pass for
+// our core while the browser's traffic went to that program instead.
+func (s *supervisor) corePort() (int, error) {
+	s.mu.Lock()
+	fixed := s.listenPort
+	s.mu.Unlock()
+	if fixed == 0 {
+		port, err := freePort()
+		if err != nil {
+			return 0, fmt.Errorf("pick port: %w", err)
+		}
+		return port, nil
+	}
+	l, err := netListen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(fixed)))
+	if err != nil {
+		return 0, fmt.Errorf("local proxy port %d is in use by another program; pick another port or leave it empty in Settings → Advanced", fixed)
+	}
+	_ = l.Close()
+	return fixed, nil
 }
 
 func (s *supervisor) boundInterface() string {
@@ -743,9 +779,9 @@ func (s *supervisor) start(core Core, raw json.RawMessage) (int, error) {
 	}
 	s.mu.Unlock()
 
-	port, err := freePort()
+	port, err := s.corePort()
 	if err != nil {
-		return 0, fmt.Errorf("pick port: %w", err)
+		return 0, err
 	}
 	patched, err := core.InjectPort(raw, port)
 	if err != nil {

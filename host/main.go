@@ -17,7 +17,7 @@ import (
 
 // Multi-core helper: hello reports `cores` (+ per-core versions). The extension
 // treats a missing `cores` field in the hello ack as a pre-multi-core helper.
-var hostVersion = "1.5.0"
+var hostVersion = "1.6.0"
 
 type incomingMsg struct {
 	ID   string          `json:"id"`
@@ -290,6 +290,9 @@ type startArgs struct {
 	// Geo names the active profile's own databases for xray and mihomo; empty
 	// leaves the ones shipped with the helper.
 	Geo geoURLs `json:"geo"`
+	// ListenPort fixes the port the core listens on, so apps outside the
+	// browser can be pointed at it; absent or 0 picks a free one.
+	ListenPort int `json:"listenPort"`
 }
 
 func dispatch(msg *incomingMsg, sup *supervisor, logger *log.Logger) ack {
@@ -314,7 +317,8 @@ func dispatch(msg *incomingMsg, sup *supervisor, logger *log.Logger) ack {
 				// helper builds them from the geo databases (geo_ruleset.go).
 				// "delay" measures a server through sing-box itself (delay.go);
 				// "delay-xray" through xray, for servers sing-box cannot run.
-				"features": []string{"fetch", "route", "interfaces", "diagnostics", "local-rule-sets", "delay", "delay-xray"},
+				// "listen-port" honours a fixed port for the core's listener.
+				"features": []string{"fetch", "route", "interfaces", "diagnostics", "local-rule-sets", "delay", "delay-xray", "listen-port"},
 			},
 		}
 	case "cores":
@@ -389,6 +393,7 @@ func dispatch(msg *incomingMsg, sup *supervisor, logger *log.Logger) ack {
 		}
 		sup.setBindPref(args.BindInterface)
 		sup.setGeoURLs(args.Geo)
+		sup.setListenPort(args.ListenPort)
 		port, err := sup.start(core, raw)
 		if err != nil {
 			logger.Printf("start failed: %v", err)
@@ -413,6 +418,7 @@ func dispatch(msg *incomingMsg, sup *supervisor, logger *log.Logger) ack {
 		}
 		sup.setBindPref(args.BindInterface)
 		sup.setGeoURLs(args.Geo)
+		sup.setListenPort(args.ListenPort)
 		port, err := sup.reload(core, raw)
 		if err != nil {
 			logger.Printf("reload failed: %v", err)

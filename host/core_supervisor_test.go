@@ -1079,3 +1079,63 @@ func TestInstalledCoresSkipsUnregistered(t *testing.T) {
 		t.Fatalf("len = %d, want 2 with mihomo unregistered", len(cs))
 	}
 }
+
+func TestCorePortPicksFreeWhenUnset(t *testing.T) {
+	sup := newSupervisor(nil)
+	p, err := sup.corePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p <= 0 || p > 65535 {
+		t.Fatalf("port out of range: %d", p)
+	}
+}
+
+func TestCorePortUsesFixedPort(t *testing.T) {
+	want, err := freePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sup := newSupervisor(nil)
+	sup.setListenPort(want)
+	got, err := sup.corePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Fatalf("corePort = %d, want the fixed %d", got, want)
+	}
+	// The probe must not keep the port: the core binds it next.
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", got))
+	if err != nil {
+		t.Fatalf("fixed port not bindable after the check: %v", err)
+	}
+	ln.Close()
+}
+
+// A fixed port another program holds must fail the start: waitReady only dials
+// the port, so that program's listener would pass for the core.
+func TestCorePortRefusesOccupiedFixedPort(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	busy := ln.Addr().(*net.TCPAddr).Port
+	sup := newSupervisor(nil)
+	sup.setListenPort(busy)
+	_, err = sup.corePort()
+	if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("port %d is in use", busy)) {
+		t.Fatalf("err = %v, want an in-use error naming port %d", err, busy)
+	}
+}
+
+func TestSetListenPortRejectsOutOfRange(t *testing.T) {
+	sup := newSupervisor(nil)
+	for _, p := range []int{-1, 65536} {
+		sup.setListenPort(p)
+		if sup.listenPort != 0 {
+			t.Errorf("setListenPort(%d) kept %d, want 0", p, sup.listenPort)
+		}
+	}
+}
