@@ -532,3 +532,11 @@ Write-Host "Helper:    $hostBin"
 Write-Host "Manifest:  $manifestPath"
 Write-Host 'Reload Noctis on chrome://extensions to pick up the helper.'
 Write-Host 'Using more browsers/profiles? Re-run with each browser id - ids accumulate.'
+
+# The command-line client is a separate, optional install.
+Write-Host ''
+Write-Host 'Noctis has a command-line client too.' -ForegroundColor Cyan -NoNewline
+Write-Host ' It runs your proxy servers for'
+Write-Host "terminal commands and the system proxy settings. You don't need it for"
+Write-Host 'the extension. To install:'
+Write-Host '  irm https://noctis.c0nn3ct.info/cli.ps1 | iex'

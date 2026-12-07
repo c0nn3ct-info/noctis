@@ -296,3 +296,12 @@ echo "Done. Installed for $written browser(s)."
 echo "Helper:  $HOST_BIN"
 echo "Reload Noctis on chrome://extensions to pick up the helper."
 echo "Using more browsers/profiles? Run the command shown in each — ids accumulate."
+
+# The command-line client is a separate, optional install. Bold only on a
+# terminal that takes it, so a log or NO_COLOR gets plain text.
+if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then b=$'\033[1m' r=$'\033[0m'; else b='' r=''; fi
+echo
+echo "${b}Noctis has a command-line client too.${r} It runs your proxy servers for"
+echo "terminal commands and the system proxy settings. You don't need it for"
+echo "the extension. To install:"
+echo "  curl -fsSL https://noctis.c0nn3ct.info/cli.sh | bash"
