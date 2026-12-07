@@ -1,0 +1,124 @@
+{
+  "inbounds": [
+    {
+      "listen": "127.0.0.1",
+      "port": 1080,
+      "protocol": "socks",
+      "tag": "socks-in"
+    }
+  ],
+  "outbounds": [
+    {
+      "protocol": "vless",
+      "settings": {
+        "vnext": [
+          {
+            "address": "de.example",
+            "port": 443,
+            "users": [
+              {
+                "encryption": "none",
+                "id": "bd9f1e3a-1c8e-4d5e-9f00-000000000001"
+              }
+            ]
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "tcp",
+        "security": "tls",
+        "sockopt": {
+          "dialerProxy": "gateway"
+        }
+      },
+      "tag": "proxy-out"
+    },
+    {
+      "protocol": "trojan",
+      "settings": {
+        "servers": [
+          {
+            "address": "fr.example",
+            "password": "hunter2",
+            "port": 443
+          }
+        ]
+      },
+      "streamSettings": {
+        "sockopt": {
+          "dialerProxy": "proxy-out"
+        }
+      },
+      "tag": "chained"
+    },
+    {
+      "protocol": "shadowsocks",
+      "settings": {
+        "servers": [
+          {
+            "address": "nl.example",
+            "method": "aes-128-gcm",
+            "password": "hunter2",
+            "port": 8388
+          }
+        ]
+      },
+      "streamSettings": {
+        "sockopt": {
+          "dialerProxy": "gateway"
+        }
+      },
+      "tag": "plain"
+    },
+    {
+      "protocol": "socks",
+      "settings": {
+        "servers": [
+          {
+            "address": "127.0.0.1",
+            "port": 41000,
+            "users": [
+              {
+                "pass": "gwpassBBBBBBBBBBBBBBBBBBBBBBBBBB",
+                "user": "gwuserAAAAAAAAAAAAAAAAAAAAAAAAAA"
+              }
+            ]
+          }
+        ]
+      },
+      "tag": "direct"
+    },
+    {
+      "protocol": "blackhole",
+      "tag": "block"
+    },
+    {
+      "protocol": "socks",
+      "settings": {
+        "servers": [
+          {
+            "address": "127.0.0.1",
+            "port": 41000,
+            "users": [
+              {
+                "pass": "gwpassBBBBBBBBBBBBBBBBBBBBBBBBBB",
+                "user": "gwuserAAAAAAAAAAAAAAAAAAAAAAAAAA"
+              }
+            ]
+          }
+        ]
+      },
+      "tag": "gateway"
+    }
+  ],
+  "routing": {
+    "domainStrategy": "IPIfNonMatch",
+    "rules": [
+      {
+        "network": "tcp,udp",
+        "outboundTag": "direct",
+        "type": "field"
+      }
+    ]
+  }
+}

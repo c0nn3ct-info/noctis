@@ -1,0 +1,46 @@
+log-level: debug
+allow-lan: false
+geodata-mode: true
+mode: rule
+interface-name: en0
+external-controller: 127.0.0.1:9090
+secret: s3cret
+listeners:
+    - listen: 127.0.0.1
+      name: mixed-in
+      port: 7890
+      type: mixed
+      udp: true
+proxies:
+    - alpn:
+        - h2
+        - http/1.1
+      client-fingerprint: firefox
+      name: proxy-out
+      network: ws
+      port: 443
+      server: nl.example
+      servername: nl.example
+      skip-cert-verify: true
+      tls: true
+      type: vless
+      udp: true
+      uuid: d342d11e-d424-4583-b36e-524ab1f0afa4
+      ws-opts:
+        headers:
+            Host: cdn.example
+        path: /ws
+rules:
+    - DOMAIN-SUFFIX,ads.example,REJECT
+    - GEOSITE,category-ads-all,REJECT
+    - DOMAIN-SUFFIX,proxy.example,proxy-out
+    - DOMAIN-REGEX,^(?:.*\.)?rutracker\..*$,proxy-out
+    - GEOSITE,youtube,proxy-out
+    - GEOSITE,telegram,proxy-out
+    - GEOSITE,win-spy,proxy-out
+    - GEOIP,us,proxy-out
+    - DOMAIN-SUFFIX,intranet.local,DIRECT
+    - GEOSITE,private,DIRECT
+    - GEOIP,ru,DIRECT
+    - GEOIP,private,DIRECT
+    - MATCH,DIRECT

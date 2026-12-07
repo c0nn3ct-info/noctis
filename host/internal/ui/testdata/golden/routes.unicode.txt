@@ -1,0 +1,24 @@
+ noctis · not connect 1 Servers [2 Routes] 3 Traffic 4 Log 5 Tunnels 6 Settings 
+────────────────────────────────────────────────────────────────────────────────
+    NAME                          SOURCE         RULES                          
+> * default                       user              12                          
+    work                          imported          40                          
+    direct-all                    system             0                          
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+────────────────────────────────────────────────────────────────────────────────
+ not connected · mode 0 (m to change, Enter to connect) · routing: rules        
+ ↵ use  a new  e rename  f fork  d remove  o details  ? help  q quit        1/3 

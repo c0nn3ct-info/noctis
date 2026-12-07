@@ -1,0 +1,24 @@
+ noctis · CONNECTED n 1 Servers 2 Routes [3 Traffic] 4 Log 5 Tunnels 6 Settings 
+--------------------------------------------------------------------------------
+                                                                                
+  Waiting for the first sample                                                  
+                                                                                
+  The core has not reported a sample yet — the first one arrives within a few   
+  seconds.                                                                      
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+--------------------------------------------------------------------------------
+ CONNECTED nl-ams-1 · socks5://127.0.0.1:1080 · mode 0                          
+ 1-6 screens  ? help  q quit                                                    

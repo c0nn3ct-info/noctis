@@ -1,0 +1,79 @@
+{
+  "log": {
+    "level": "warn"
+  },
+  "dns": {
+    "final": "remote",
+    "servers": [
+      {
+        "detour": "proxy-out",
+        "server": "1.1.1.1",
+        "tag": "remote",
+        "type": "https"
+      },
+      {
+        "detour": "gateway",
+        "server": "1.1.1.1",
+        "tag": "dns-direct",
+        "type": "udp"
+      }
+    ]
+  },
+  "inbounds": [
+    {
+      "listen": "127.0.0.1",
+      "listen_port": 41001,
+      "tag": "upstream-in",
+      "type": "mixed",
+      "users": [
+        {
+          "password": "uppassDDDDDDDDDDDDDDDDDDDDDDDDDD",
+          "username": "upuserCCCCCCCCCCCCCCCCCCCCCCCCCC"
+        }
+      ]
+    }
+  ],
+  "outbounds": [
+    {
+      "detour": "gateway",
+      "password": "hunter2",
+      "server": "de.example",
+      "server_port": 443,
+      "tag": "proxy-out",
+      "tls": {
+        "enabled": true,
+        "server_name": "de.example",
+        "utls": {
+          "enabled": true,
+          "fingerprint": "chrome"
+        }
+      },
+      "type": "trojan"
+    },
+    {
+      "password": "gwpassBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "server": "127.0.0.1",
+      "server_port": 41000,
+      "tag": "gateway",
+      "type": "socks",
+      "username": "gwuserAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "version": "5"
+    }
+  ],
+  "route": {
+    "default_domain_resolver": {
+      "server": "dns-direct",
+      "strategy": "prefer_ipv4"
+    },
+    "final": "proxy-out",
+    "rules": [
+      {
+        "action": "sniff"
+      },
+      {
+        "action": "hijack-dns",
+        "protocol": "dns"
+      }
+    ]
+  }
+}

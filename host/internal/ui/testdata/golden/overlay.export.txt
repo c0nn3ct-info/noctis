@@ -1,0 +1,24 @@
+ Export the log                                                                 
+                                                                                
+ path: noctis-log-20260907-120000.txt|                                          
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+ [Cancel  esc]   [Export  ↵]                                                    

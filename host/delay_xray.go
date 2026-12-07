@@ -64,15 +64,22 @@ func (s *supervisor) delayViaXray(args delayArgs) (*delayResult, error) {
 	if cfg, err = core.InjectPort(cfg, port); err != nil {
 		return nil, fmt.Errorf("delay: %w", err)
 	}
-	iface := s.boundInterface()
-	if iface != "" {
-		if bound, err := core.InjectBindInterface(cfg, iface); err == nil {
-			cfg = bound
+	// Through the broker's gateway under mode 3, as the sing-box tester does.
+	if gw, ok := s.tunGateway(); ok {
+		if through, err := core.InjectGatewayDetour(cfg, gw); err == nil {
+			cfg = through
 		}
-	}
-	if p, ok := any(core).(serverAddressPinner); ok {
-		if pinned, err := p.PinServerAddresses(cfg, iface, s.helperLog); err == nil {
-			cfg = pinned
+	} else {
+		iface := s.boundInterface()
+		if iface != "" {
+			if bound, err := core.InjectBindInterface(cfg, iface); err == nil {
+				cfg = bound
+			}
+		}
+		if p, ok := any(core).(serverAddressPinner); ok {
+			if pinned, err := p.PinServerAddresses(cfg, iface, s.helperLog); err == nil {
+				cfg = pinned
+			}
 		}
 	}
 

@@ -1,0 +1,132 @@
+{
+  "dns": {
+    "final": "dns-upstream",
+    "rules": [
+      {
+        "action": "predefined",
+        "query_type": [
+          "AAAA"
+        ],
+        "rcode": "NOERROR"
+      },
+      {
+        "action": "route",
+        "inbound": [
+          "tun-in"
+        ],
+        "query_type": [
+          "A",
+          "AAAA"
+        ],
+        "rewrite_ttl": 1,
+        "server": "fakeip"
+      }
+    ],
+    "servers": [
+      {
+        "inet4_range": "198.18.0.0/15",
+        "tag": "fakeip",
+        "type": "fakeip"
+      },
+      {
+        "detour": "upstream",
+        "server": "1.1.1.1",
+        "tag": "dns-upstream",
+        "type": "udp"
+      },
+      {
+        "server": "1.1.1.1",
+        "tag": "dns-gateway",
+        "type": "udp"
+      }
+    ]
+  },
+  "inbounds": [
+    {
+      "address": [
+        "172.19.0.1/30"
+      ],
+      "auto_route": true,
+      "mtu": 9000,
+      "stack": "system",
+      "strict_route": true,
+      "tag": "tun-in",
+      "type": "tun"
+    },
+    {
+      "listen": "127.0.0.1",
+      "listen_port": 18081,
+      "tag": "gateway-in",
+      "type": "socks",
+      "users": [
+        {
+          "password": "gatewaypass01234567",
+          "username": "gatewayuser01234567"
+        }
+      ]
+    }
+  ],
+  "log": {
+    "level": "warn"
+  },
+  "outbounds": [
+    {
+      "password": "upstreampass0123456",
+      "server": "127.0.0.1",
+      "server_port": 18080,
+      "tag": "upstream",
+      "type": "socks",
+      "username": "upstreamuser0123456",
+      "version": "5"
+    },
+    {
+      "tag": "direct",
+      "type": "direct"
+    }
+  ],
+  "route": {
+    "auto_detect_interface": true,
+    "default_domain_resolver": {
+      "server": "dns-gateway",
+      "strategy": "prefer_ipv4"
+    },
+    "final": "upstream",
+    "rules": [
+      {
+        "action": "route",
+        "inbound": [
+          "gateway-in"
+        ],
+        "outbound": "direct"
+      },
+      {
+        "action": "reject",
+        "inbound": [
+          "tun-in"
+        ],
+        "ip_version": 6
+      },
+      {
+        "action": "sniff",
+        "inbound": [
+          "tun-in"
+        ]
+      },
+      {
+        "action": "hijack-dns",
+        "inbound": [
+          "tun-in"
+        ],
+        "protocol": "dns"
+      },
+      {
+        "action": "route",
+        "inbound": [
+          "tun-in"
+        ],
+        "ip_is_private": true,
+        "outbound": "direct"
+      }
+    ]
+  }
+}

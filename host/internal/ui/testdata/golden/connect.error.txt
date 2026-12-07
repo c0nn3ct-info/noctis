@@ -1,0 +1,24 @@
+ noctis · error: no c 1 Servers 2 Routes 3 Traffic [4 Log] 5 Tunnels 6 Settings 
+--------------------------------------------------------------------------------
+  following · level all · 0/0 lines                                             
+                                                                                
+  no core can run this server                                                   
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+--------------------------------------------------------------------------------
+ error: no core can run this server                                             
+ f follow  l level  s export  ? help  q quit                                    

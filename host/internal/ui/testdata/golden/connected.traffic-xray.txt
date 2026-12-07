@@ -1,0 +1,24 @@
+ noctis · CONNECTED n 1 Servers 2 Routes [3 Traffic] 4 Log 5 Tunnels 6 Settings 
+--------------------------------------------------------------------------------
+                                                                                
+  This core reports no traffic                                                  
+                                                                                
+  xray has no stats controller. Use sing-box or mihomo to see traffic.          
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+--------------------------------------------------------------------------------
+ CONNECTED nl-ams-1 · socks5://127.0.0.1:1080 · mode 0                          
+ 1-6 screens  ? help  q quit                                                    

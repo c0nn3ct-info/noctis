@@ -34,7 +34,7 @@ func isolateGeo(t *testing.T) {
 	prev := geoCacheRoot
 	geoCacheRoot = func() string { return root }
 	t.Cleanup(func() { geoCacheRoot = prev })
-	t.Setenv("TMPDIR", t.TempDir())
+	setTempDir(t, t.TempDir())
 }
 
 func TestDownloadGeo(t *testing.T) {

@@ -1,0 +1,91 @@
+dns:
+    default-nameserver:
+        - 1.1.1.1#gateway
+    enable: true
+    nameserver:
+        - https://1.1.1.1/dns-query#gateway
+        - https://9.9.9.9/dns-query#proxy-out
+        - tls://8.8.8.8#gateway&ecs=1.1.1.1/24
+        - udp://1.0.0.1#gateway
+    nameserver-policy:
+        +.corp:
+            - 10.0.0.53#gateway
+            - 10.0.0.54#gateway
+        +.lan: 192.168.1.1#gateway
+    proxy-server-nameserver:
+        - 1.1.1.1#gateway
+listeners:
+    - listen: 127.0.0.1
+      name: mixed-in
+      port: 1080
+      type: mixed
+mode: rule
+proxies:
+    - dialer-proxy: gateway
+      name: proxy-out
+      password: hunter2
+      port: 443
+      server: de.example
+      type: trojan
+    - cipher: aes-128-gcm
+      dialer-proxy: proxy-out
+      name: chained
+      password: hunter2
+      port: 8388
+      server: fr.example
+      type: ss
+    - cipher: aes-128-gcm
+      dialer-proxy: gateway
+      name: direct-dialled
+      password: hunter2
+      port: 8388
+      server: nl.example
+      type: ss
+    - name: gateway
+      password: gwpassBBBBBBBBBBBBBBBBBBBBBBBBBB
+      port: 41000
+      server: 127.0.0.1
+      type: socks5
+      udp: true
+      username: gwuserAAAAAAAAAAAAAAAAAAAAAAAAAA
+proxy-groups:
+    - name: pick
+      proxies:
+        - proxy-out
+        - gateway
+      type: select
+      use:
+        - sub
+        - sub-direct
+proxy-providers:
+    sub:
+        override:
+            dialer-proxy: gateway
+        payload:
+            - cipher: aes-128-gcm
+              name: from-sub
+              password: hunter2
+              port: 8388
+              server: se.example
+              type: ss
+        proxy: gateway
+        type: inline
+    sub-direct:
+        override:
+            dialer-proxy: gateway
+            udp: true
+        payload:
+            - cipher: aes-128-gcm
+              name: from-sub-direct
+              password: hunter2
+              port: 8388
+              server: fi.example
+              type: ss
+        proxy: gateway
+        type: inline
+rules:
+    - DOMAIN-SUFFIX,lan,gateway
+    - IP-CIDR,10.0.0.0/8,gateway,no-resolve
+    - AND,((DOMAIN,a.example),(NETWORK,UDP)),gateway
+    - DOMAIN-SUFFIX,blocked.example,REJECT
+    - MATCH,gateway

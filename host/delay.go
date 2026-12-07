@@ -137,14 +137,25 @@ func (s *supervisor) delay(args delayArgs) (*delayResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("delay: %w", err)
 	}
-	iface := s.boundInterface()
-	if iface != "" {
-		if bound, err := core.InjectBindInterface(cfg, iface); err == nil {
-			cfg = bound
+	// The tester dials the way the running core does: through the broker's
+	// gateway under mode 3, where a bound socket is blocked and an unbound
+	// one would measure the server through the capture's own tunnel.
+	// The gateway was checked when the watch read it and testerConfig wrote
+	// the JSON, so this cannot fail on either.
+	if gw, ok := s.tunGateway(); ok {
+		if through, err := core.InjectGatewayDetour(cfg, gw); err == nil {
+			cfg = through
 		}
-	}
-	if pinned, err := core.PinServerAddresses(cfg, iface, s.helperLog); err == nil {
-		cfg = pinned
+	} else {
+		iface := s.boundInterface()
+		if iface != "" {
+			if bound, err := core.InjectBindInterface(cfg, iface); err == nil {
+				cfg = bound
+			}
+		}
+		if pinned, err := core.PinServerAddresses(cfg, iface, s.helperLog); err == nil {
+			cfg = pinned
+		}
 	}
 
 	delaySlots <- struct{}{}

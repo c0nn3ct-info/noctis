@@ -1,0 +1,24 @@
+ 5e55i0n1                                                                       
+                                                                                
+  surface: socks                                                                
+  core: sing-box                                                                
+  mode: 0                                                                       
+  state: active                                                                 
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+ Esc or o to close                                                              

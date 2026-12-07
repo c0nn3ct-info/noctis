@@ -1,0 +1,24 @@
+ Confirm                                                                        
+                                                                                
+ Quit while «nl-ams-1» is connected? Leaving stops the core and puts the system 
+ proxy settings back as they were before mode 2.                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+ [Stay  n]   [Quit  y]                                                          

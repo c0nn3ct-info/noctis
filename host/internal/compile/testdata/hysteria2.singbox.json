@@ -1,0 +1,73 @@
+{
+  "log": {
+    "level": "warn"
+  },
+  "dns": {
+    "final": "remote",
+    "servers": [
+      {
+        "detour": "proxy-out",
+        "server": "1.1.1.1",
+        "tag": "remote",
+        "type": "https"
+      },
+      {
+        "server": "1.1.1.1",
+        "tag": "dns-direct",
+        "type": "udp"
+      }
+    ]
+  },
+  "inbounds": [
+    {
+      "listen": "127.0.0.1",
+      "listen_port": 1080,
+      "tag": "mixed-in",
+      "type": "mixed"
+    }
+  ],
+  "outbounds": [
+    {
+      "down_mbps": 200,
+      "obfs": {
+        "password": "ob",
+        "type": "salamander"
+      },
+      "password": "pw",
+      "server": "hy.example",
+      "server_port": 443,
+      "tag": "proxy-out",
+      "tls": {
+        "enabled": true,
+        "insecure": true,
+        "server_name": "hy.example",
+        "utls": {
+          "enabled": true,
+          "fingerprint": "chrome"
+        }
+      },
+      "type": "hysteria2",
+      "up_mbps": 100
+    },
+    {
+      "tag": "direct",
+      "type": "direct"
+    }
+  ],
+  "route": {
+    "default_domain_resolver": {
+      "server": "dns-direct",
+      "strategy": "prefer_ipv4"
+    },
+    "final": "proxy-out",
+    "rules": [
+      {
+        "action": "sniff"
+      },
+      {
+        "action": "hijack-dns",
+        "protocol": "dns"
+      }
+    ]
+  }
+}

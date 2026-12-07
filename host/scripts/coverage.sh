@@ -23,6 +23,11 @@ if [ -n "${COVER_HTML:-}" ]; then
   echo "html report: $COVER_HTML"
 fi
 
+# internal/testcore is the fake proxy core the tests run as a child process;
+# coverage is not recorded across an exec, so it would read as 0% and mean
+# nothing. It is test tooling and stays out of the gate.
+grep -v '^noctis/internal/testcore/' "$PROFILE" > "$PROFILE.tmp" && mv "$PROFILE.tmp" "$PROFILE"
+
 # Per-function report; the last line is "total:\t(statements)\t<pct>%".
 FUNCS="$(go tool cover -func="$PROFILE")"
 TOTAL="$(printf '%s\n' "$FUNCS" | awk '/^total:/ { gsub(/%/, "", $NF); print $NF }')"

@@ -1,0 +1,24 @@
+ Commands                                                                       
+ > |                                                                            
+                                                                                
+> Servers                             1                                         
+  Routes                              2                                         
+  Traffic                             3                                         
+  Log                                 4                                         
+  Tunnels                             5                                         
+  Settings                            6                                         
+  Connect to the focused server       ↵                                         
+  Add servers or a subscription       a                                         
+  Edit server                         e                                         
+  Ping server                         p                                         
+  Refresh subscription                r                                         
+  Change system mode                  m                                         
+  Disconnect                          x                                         
+  Server details                      o                                         
+  Copy share link                     y                                         
+  Remove server                       d                                         
+  Undo the last removal               u                                         
+  Filter servers                      /                                         
+  Keyboard help                       ?                                         
+  Quit                                q                                         
+ [Close  esc]   [Run  ↵]                                                        

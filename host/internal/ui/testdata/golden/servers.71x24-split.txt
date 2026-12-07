@@ -1,0 +1,24 @@
+ noctis · no [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
+-----------------------------------------------------------------------
+  SUBSCRIPTIONS  |   NAME      PROTOCOL   TRANSPORT  LATENCY  STATE    
+  acme       (2) | > nl-ams-1  vless      -                -  idle     
+  Manual     (2) |   jp-tyo-3  trojan     -                -  unsupp   
+                 |                                                     
+                 |                                                     
+                 |                                                     
+                 |                                                     
+                 |                                                     
+                 |                                                     
+                 |                                                     
+                 |                                                     
+                 |                                                     
+                 |                                                     
+                 |                                                     
+                 |                                                     
+                 |                                                     
+                 |                                                     
+                 |                                                     
+                 |                                                     
+-----------------------------------------------------------------------
+ not connected · mode 0 (m to change, Enter to connect)                
+ ↵ connect  a add  p ping  r refresh  x stop  / filter  ? help     1/2 

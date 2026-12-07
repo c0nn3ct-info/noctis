@@ -425,12 +425,15 @@ func startMainHarness(t *testing.T) *stdioHarness {
 			t.Error("main() did not exit")
 		}
 		os.Stdin, os.Stdout, os.Stderr = oldIn, oldOut, oldErr
-		stdinR.Close()
+		// The write ends first, so the readers above see EOF and return:
+		// closing a read end does not wake a reader blocked on it on Windows,
+		// and the close itself then waits for that reader forever.
 		stdinW.Close()
-		stdoutR.Close()
 		stdoutW.Close()
-		stderrR.Close()
 		stderrW.Close()
+		stdinR.Close()
+		stdoutR.Close()
+		stderrR.Close()
 	})
 	return h
 }
@@ -696,7 +699,7 @@ func TestPingReportsCorePort(t *testing.T) {
 
 func TestReapStaleConfigs(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("TMPDIR", tmp)
+	setTempDir(t, tmp)
 	dir := filepath.Join(tmp, "noctis")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)

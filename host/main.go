@@ -17,7 +17,7 @@ import (
 
 // Multi-core helper: hello reports `cores` (+ per-core versions). The extension
 // treats a missing `cores` field in the hello ack as a pre-multi-core helper.
-var hostVersion = "1.6.0"
+var hostVersion = "1.7.0"
 
 type incomingMsg struct {
 	ID   string          `json:"id"`
@@ -368,13 +368,21 @@ func dispatch(msg *incomingMsg, sup *supervisor, logger *log.Logger) ack {
 			"auto":       defaultPhysicalInterface(),
 		}}
 	case "ping":
-		// corePort is the port a running core listens on, 0 when none runs under
-		// this helper. The extension needs the difference: a helper that answers
-		// while holding no core means the stored "connected" state is a lie.
-		return ack{ID: msg.ID, Type: "ack", OK: true, Data: map[string]any{
-			"pong":     "ok",
-			"corePort": sup.currentPort(),
-		}}
+		// corePort is the port of this helper's core session, 0 when there is
+		// none. The extension needs the difference: a helper that answers while
+		// holding no session means the stored "connected" state is a lie. A
+		// session whose core mode 3 holds stopped, or is restarting, still
+		// reports its port -- the session is alive and its core comes back on
+		// it -- with held or restarting saying why nothing answers there yet.
+		port, held, restarting := sup.sessionPort()
+		data := map[string]any{"pong": "ok", "corePort": port}
+		if held {
+			data["held"] = true
+		}
+		if restarting {
+			data["restarting"] = true
+		}
+		return ack{ID: msg.ID, Type: "ack", OK: true, Data: data}
 	case "start":
 		var args startArgs
 		if err := json.Unmarshal(msg.Raw, &args); err != nil {

@@ -163,15 +163,17 @@ func TestMihomoPruneUnknownGeo(t *testing.T) {
 }
 
 func TestGeoDirs(t *testing.T) {
-	if got := (mihomoCore{}).GeoDir("/opt/mihomo", "/tmp/data"); got != "/tmp/data" {
+	// The paths are this OS's: xray's dir is its binary's, split by filepath.
+	data, xray := filepath.FromSlash("/tmp/data"), filepath.FromSlash("/opt/noctis/xray")
+	if got := (mihomoCore{}).GeoDir(filepath.FromSlash("/opt/mihomo"), data); got != data {
 		t.Fatalf("mihomo geo dir=%s", got)
 	}
 	t.Setenv("XRAY_LOCATION_ASSET", "")
-	if got := (xrayCore{}).GeoDir("/opt/noctis/xray", "/tmp/data"); got != "/opt/noctis" {
+	if got := (xrayCore{}).GeoDir(xray, data); got != filepath.FromSlash("/opt/noctis") {
 		t.Fatalf("xray geo dir=%s", got)
 	}
 	t.Setenv("XRAY_LOCATION_ASSET", "/assets")
-	if got := (xrayCore{}).GeoDir("/opt/noctis/xray", "/tmp/data"); got != "/assets" {
+	if got := (xrayCore{}).GeoDir(xray, data); got != "/assets" {
 		t.Fatalf("xray geo dir with env=%s", got)
 	}
 }

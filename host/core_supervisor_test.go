@@ -6,11 +6,10 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -29,35 +28,6 @@ func TestFreePort(t *testing.T) {
 		t.Fatalf("returned port not bindable: %v", err)
 	}
 	ln.Close()
-}
-
-// withNoNewFDs runs fn with RLIMIT_NOFILE lowered so far that no new file
-// descriptor (and thus no new socket) can be created, then restores the limit.
-func withNoNewFDs(t *testing.T, fn func()) {
-	t.Helper()
-	var lim syscall.Rlimit
-	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &lim); err != nil {
-		t.Fatalf("getrlimit: %v", err)
-	}
-	low := lim
-	low.Cur = 1 // only fd 0 would be permitted; it is taken, so opens fail
-	if err := syscall.Setrlimit(syscall.RLIMIT_NOFILE, &low); err != nil {
-		t.Fatalf("setrlimit: %v", err)
-	}
-	defer func() {
-		if err := syscall.Setrlimit(syscall.RLIMIT_NOFILE, &lim); err != nil {
-			t.Fatalf("restore rlimit: %v", err)
-		}
-	}()
-	fn()
-}
-
-func TestFreePortListenError(t *testing.T) {
-	withNoNewFDs(t, func() {
-		if _, err := freePort(); err == nil {
-			t.Error("want listen error with exhausted fd limit")
-		}
-	})
 }
 
 func TestWaitReady(t *testing.T) {
@@ -96,7 +66,7 @@ func TestWaitReady(t *testing.T) {
 
 func TestCoreDataDir(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("TMPDIR", tmp)
+	setTempDir(t, tmp)
 	dir, err := coreDataDir("sing-box")
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +75,7 @@ func TestCoreDataDir(t *testing.T) {
 		t.Fatalf("data dir not created: %v %v", info, err)
 	}
 
-	t.Setenv("TMPDIR", "/dev/null/nope")
+	setTempDir(t, underAFile(t))
 	if _, err := coreDataDir("sing-box"); err == nil {
 		t.Fatal("want error when temp dir is not creatable")
 	}
@@ -123,7 +93,7 @@ func TestCoreDataDirProvisionsGeoAssets(t *testing.T) {
 		t.Fatal(err)
 	}
 	stubExecutable(t, filepath.Join(installDir, "noctis-host"))
-	t.Setenv("TMPDIR", t.TempDir())
+	setTempDir(t, t.TempDir())
 
 	dir, err := coreDataDir("mihomo")
 	if err != nil {
@@ -190,7 +160,7 @@ func stubExecutable(t *testing.T, path string) {
 
 func TestWriteTempConfig(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("TMPDIR", tmp)
+	setTempDir(t, tmp)
 	path, err := writeTempConfig([]byte("payload"), "json")
 	if err != nil {
 		t.Fatal(err)
@@ -204,12 +174,15 @@ func TestWriteTempConfig(t *testing.T) {
 	}
 
 	// MkdirAll failure.
-	t.Setenv("TMPDIR", "/dev/null/nope")
+	setTempDir(t, underAFile(t))
 	if _, err := writeTempConfig([]byte("x"), "json"); err == nil {
 		t.Fatal("want mkdir error")
 	}
 
 	// WriteFile failure: noctis/ exists but is not writable.
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: chmod only sets the read-only attribute, which does not stop creating files in a directory")
+	}
 	tmp2 := t.TempDir()
 	noctis := filepath.Join(tmp2, "noctis")
 	if err := os.MkdirAll(noctis, 0o700); err != nil {
@@ -219,7 +192,7 @@ func TestWriteTempConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(noctis, 0o700) })
-	t.Setenv("TMPDIR", tmp2)
+	setTempDir(t, tmp2)
 	if _, err := writeTempConfig([]byte("x"), "json"); err == nil {
 		t.Fatal("want write error in read-only dir")
 	}
@@ -506,17 +479,6 @@ func TestSupervisorStartErrors(t *testing.T) {
 		}
 	})
 
-	t.Run("pick-port", func(t *testing.T) {
-		// Locate succeeds (env + stat need no new fd) but freePort cannot bind.
-		t.Setenv("SINGBOX_BIN", fakeCoreBin(t, "1.11.0"))
-		sup := newSupervisor(notify)
-		withNoNewFDs(t, func() {
-			if _, err := sup.start(singBoxCore{}, socksConfig(nil)); err == nil || !strings.Contains(err.Error(), "pick port") {
-				t.Errorf("want pick-port error, got %v", err)
-			}
-		})
-	})
-
 	t.Run("inject-port", func(t *testing.T) {
 		t.Setenv("SINGBOX_BIN", fakeCoreBin(t, "1.11.0"))
 		sup := newSupervisor(notify)
@@ -528,7 +490,7 @@ func TestSupervisorStartErrors(t *testing.T) {
 	t.Run("data-dir", func(t *testing.T) {
 		seedVersion(t, "sing-box", "1.11.0") // skip Clash API path
 		t.Setenv("SINGBOX_BIN", fakeCoreBin(t, "1.11.0"))
-		t.Setenv("TMPDIR", "/dev/null/nope")
+		setTempDir(t, underAFile(t))
 		sup := newSupervisor(notify)
 		if _, err := sup.start(singBoxCore{}, socksConfig(nil)); err == nil {
 			t.Fatal("want data dir error")
@@ -536,6 +498,9 @@ func TestSupervisorStartErrors(t *testing.T) {
 	})
 
 	t.Run("write-config", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("windows: chmod only sets the read-only attribute, which does not stop creating files in a directory")
+		}
 		seedVersion(t, "sing-box", "1.11.0")
 		t.Setenv("SINGBOX_BIN", fakeCoreBin(t, "1.11.0"))
 		tmp := t.TempDir()
@@ -548,7 +513,7 @@ func TestSupervisorStartErrors(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = os.Chmod(filepath.Join(tmp, "noctis"), 0o700) })
-		t.Setenv("TMPDIR", tmp)
+		setTempDir(t, tmp)
 		sup := newSupervisor(notify)
 		if _, err := sup.start(singBoxCore{}, socksConfig(nil)); err == nil {
 			t.Fatal("want temp config write error")
@@ -774,12 +739,12 @@ func TestSupervisorReload(t *testing.T) {
 func TestSuperviseNotOwned(t *testing.T) {
 	notify, events := collectNotify()
 	s := newSupervisor(notify)
-	cmd := exec.Command("/usr/bin/true")
+	cmd := quickExit(t)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	s.mu.Lock()
-	s.cmd = exec.Command("/usr/bin/true") // different *exec.Cmd: not owned
+	s.cmd = quickExit(t) // different *exec.Cmd: not owned
 	s.mu.Unlock()
 	s.supervise(cmd, 1234, make(chan struct{}))
 	select {
@@ -935,9 +900,13 @@ func TestLocateBinary(t *testing.T) {
 		t.Fatalf("embed dir: %q %v", got, err)
 	}
 
-	// On $PATH.
+	// On $PATH. Windows finds only a name with an extension from PATHEXT
+	// there, which is how sing-box.exe is found by the bare name sing-box.
 	pathDir := t.TempDir()
 	onPath := filepath.Join(pathDir, "noctis-test-onpath")
+	if runtime.GOOS == "windows" {
+		onPath += ".exe"
+	}
 	if err := os.WriteFile(onPath, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}

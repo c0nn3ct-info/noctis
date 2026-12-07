@@ -1,0 +1,24 @@
+ noctis · not connect 1 Servers 2 Routes 3 Traffic [4 Log] 5 Tunnels 6 Settings 
+--------------------------------------------------------------------------------
+  following · level all · 0/0 lines                                             
+                                                                                
+  No session. Press Enter on a server to connect; its log appears here.         
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+--------------------------------------------------------------------------------
+ not connected · mode 0 (m to change, Enter to connect)                         
+ f follow  l level  s export  ? help  q quit                                    

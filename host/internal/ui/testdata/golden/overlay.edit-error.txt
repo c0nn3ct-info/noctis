@@ -1,0 +1,24 @@
+ Edit server                                                                              
+                                                                                          
+   name         nl-ams-1                                                                  
+   protocol     vless  · read-only                                                        
+   address      nl.example.net                                                            
+ ▸ port         443                                                                       
+   uuid         ************************************                                      
+   transport    ws  · read-only                                                           
+   security     tls  · read-only                                                          
+                                                                                          
+ ! a port is 1 to 65535                                                                   
+                                                                                          
+                                                                                          
+                                                                                          
+                                                                                          
+                                                                                          
+                                                                                          
+                                                                                          
+                                                                                          
+                                                                                          
+                                                                                          
+                                                                                          
+                                                                                          
+ [Cancel  esc]   [Apply  ^s]                                                              

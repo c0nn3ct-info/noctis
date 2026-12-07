@@ -1,0 +1,7 @@
+   route to: 10.50.0.1
+destination: 10.50.0.0
+       mask: 255.255.224.0
+  interface: en0
+      flags: <UP,DONE,CLONING,STATIC>
+ recvpipe  sendpipe  ssthresh  rtt,msec    rttvar  hopcount      mtu     expire
+       0         0         0         0         0         0      1500    -87047 

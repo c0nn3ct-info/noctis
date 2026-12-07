@@ -1,0 +1,24 @@
+ noctis · not connect [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
+--------------------------------------------------------------------------------
+  SUBSCRIPTIONS  |   NAME      PROTOCOL   TRANSPORT  LATENCY  STATE             
+  acme       (2) |                                                              
+  Manual     (2) |   No server matches «fra»                                    
+                 |                                                              
+                 |   Press / to change the query, or Esc to clear it.           
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+--------------------------------------------------------------------------------
+ not connected · mode 0 (m to change, Enter to connect)                         
+ ⌕ fra  ↵ connect  a add  p ping  r refresh  x stop  / filter  ? help  q quit   

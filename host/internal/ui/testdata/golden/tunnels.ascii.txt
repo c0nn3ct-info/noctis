@@ -1,0 +1,24 @@
+ noctis · not connect 1 Servers 2 Routes 3 Traffic 4 Log [5 Tunnels] 6 Settings 
+--------------------------------------------------------------------------------
+  SESSION     SURFACE   CORE        MODE  STATE                                 
+> 5e55i0n1    socks     sing-box       0  active                                
+  dead5e55    system    xray           2  stale (owne…                          
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+--------------------------------------------------------------------------------
+ not connected · mode 0 (m to change, Enter to connect)                         
+ x stop  o details  ? help  q quit                                          1/2 

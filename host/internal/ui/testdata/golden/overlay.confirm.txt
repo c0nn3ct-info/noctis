@@ -1,0 +1,24 @@
+ Confirm                                                                        
+                                                                                
+ Remove server «de-fra-2»? u puts it back.                                      
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+ [Cancel  n]   [Remove  y]                                                      

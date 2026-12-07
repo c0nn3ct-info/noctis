@@ -1,0 +1,24 @@
+ noctis · not connect 1 Servers 2 Routes 3 Traffic 4 Log [5 Tunnels] 6 Settings 
+--------------------------------------------------------------------------------
+                                                                                
+  No sessions observed                                                          
+                                                                                
+  This does not prove none run — only that the registry this reader sees is     
+  empty.                                                                        
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+--------------------------------------------------------------------------------
+ not connected · mode 0 (m to change, Enter to connect)                         
+ x stop  o details  ? help  q quit                                              

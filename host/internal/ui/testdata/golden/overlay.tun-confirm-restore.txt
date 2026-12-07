@@ -1,0 +1,24 @@
+ Confirm                                                                        
+                                                                                
+ Restoring sends traffic outside the tunnel.                                    
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+ [Cancel  n]   [Restore network  y]                                             

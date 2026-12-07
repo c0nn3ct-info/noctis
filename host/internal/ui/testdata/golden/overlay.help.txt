@@ -1,0 +1,24 @@
+ Keys & mouse                                                                   
+                                                                                
+ SERVERS                                                                        
+   ↑↓ / jk       move the cursor                                                
+   home/end      first / last · g G · pgup pgdn                                 
+   ↵             connect / switch to the focused server                         
+   tab / ←→      move between the subscriptions and servers panes               
+   m             choose system mode (0 listener, 2 system proxy)                
+   x             disconnect                                                     
+   o             server details                                                 
+   a             add links or a subscription · paste works too                  
+   e             edit the focused server                                        
+   p / P         ping the server / all shown                                    
+   r / R         refresh this subscription / all subscriptions                  
+   y             copy this server's share link (needs clipboard on)             
+   d             remove server · subscription (left pane or palette)            
+   u             put back the last removal                                      
+   /             filter by name                                                 
+                                                                                
+ EVERYWHERE                                                                     
+   1-6           switch screen                                                  
+   ctrl+p        command palette                                                
+   ?             this help                                                      
+ ↑↓ scroll · any other key closes                                               

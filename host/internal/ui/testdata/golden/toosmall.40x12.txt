@@ -1,0 +1,12 @@
+Terminal too small                      
+                                        
+Required: at least 60 × 14              
+Current:  40 × 12                       
+                                        
+Resize the terminal to continue.        
+q quit   x disconnect                   
+                                        
+                                        
+                                        
+                                        
+                                        

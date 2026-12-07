@@ -1,0 +1,112 @@
+{
+  "dns": {
+    "final": "remote",
+    "servers": [
+      {
+        "detour": "proxy-out",
+        "server": "1.1.1.1",
+        "tag": "remote",
+        "type": "https"
+      },
+      {
+        "detour": "gateway",
+        "server": "1.1.1.1",
+        "tag": "dns-direct",
+        "type": "udp"
+      },
+      {
+        "inet4_range": "198.18.0.0/15",
+        "tag": "fake",
+        "type": "fakeip"
+      }
+    ]
+  },
+  "endpoints": [
+    {
+      "address": [
+        "10.8.0.2/32"
+      ],
+      "detour": "gateway",
+      "peers": [
+        {
+          "address": "nl.example",
+          "allowed_ips": [
+            "0.0.0.0/0"
+          ],
+          "port": 51820,
+          "public_key": "Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4="
+        }
+      ],
+      "private_key": "YNXtAzepDqRv9H52osJVDQnznT5AM11eCK3ESpwSt04=",
+      "tag": "wg",
+      "type": "wireguard"
+    }
+  ],
+  "inbounds": [
+    {
+      "listen": "127.0.0.1",
+      "listen_port": 1080,
+      "tag": "socks-in",
+      "type": "socks"
+    }
+  ],
+  "outbounds": [
+    {
+      "detour": "gateway",
+      "server": "de.example",
+      "server_port": 443,
+      "tag": "proxy-out",
+      "type": "vless",
+      "uuid": "bd9f1e3a-1c8e-4d5e-9f00-000000000001"
+    },
+    {
+      "detour": "proxy-out",
+      "password": "hunter2",
+      "server": "fr.example",
+      "server_port": 443,
+      "tag": "chained",
+      "type": "trojan"
+    },
+    {
+      "password": "gwpassBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "server": "127.0.0.1",
+      "server_port": 41000,
+      "tag": "direct",
+      "type": "socks",
+      "username": "gwuserAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "version": "5"
+    },
+    {
+      "outbounds": [
+        "proxy-out",
+        "direct"
+      ],
+      "tag": "pick",
+      "type": "selector"
+    },
+    {
+      "password": "gwpassBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "server": "127.0.0.1",
+      "server_port": 41000,
+      "tag": "gateway",
+      "type": "socks",
+      "username": "gwuserAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "version": "5"
+    }
+  ],
+  "route": {
+    "default_domain_resolver": {
+      "server": "dns-direct",
+      "strategy": "prefer_ipv4"
+    },
+    "final": "direct",
+    "rules": [
+      {
+        "domain_suffix": [
+          "lan"
+        ],
+        "outbound": "direct"
+      }
+    ]
+  }
+}

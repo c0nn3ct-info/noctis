@@ -1,0 +1,17 @@
+# Bench for host/scripts/validate-tun-darwin.sh (design §6): one Ubuntu 22.04
+# arm64 VM that serves a shadowsocks proxy, an HTTP origin and a DNS responder on
+# synthetic addresses only. It never needs the internet while a scenario runs;
+# provisioning does (sing-box release, dnsmasq).
+#   cd host/scripts/bench && ./bench-up.sh   (as the owner, no root)
+Vagrant.configure("2") do |config|
+  config.vm.box = "bento/ubuntu-22.04"
+  config.vm.hostname = "noctis-bench"
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+  config.vm.provider "vmware_desktop" do |v|
+    v.gui = false
+    v.vmx["memsize"] = "1024"
+    v.vmx["numvcpus"] = "2"
+  end
+  config.vm.provision "file", source: "origin.py", destination: "/tmp/origin.py"
+  config.vm.provision "shell", path: "provision.sh"
+end

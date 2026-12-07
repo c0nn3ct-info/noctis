@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -177,9 +179,14 @@ func isolateRuleSets(t *testing.T, compileErr error) (assets string, compiled *i
 	prevRoot, prevAssets, prevCompile := geoRuleSetRoot, geoAssetDir, compileRuleSet
 	geoRuleSetRoot = func() string { return root }
 	geoAssetDir = func() string { return assets }
+	// The compiles run concurrently, so the count is taken under a lock; it
+	// is read only once localizeRuleSets has waited for all of them.
 	n := 0
+	var mu sync.Mutex
 	compileRuleSet = func(bin, src, out string) error {
+		mu.Lock()
 		n++
+		mu.Unlock()
 		if compileErr != nil {
 			return compileErr
 		}
@@ -470,18 +477,22 @@ func TestLocalizeRuleSetsLogsABuildError(t *testing.T) {
 
 func TestCompileRuleSetReportsTheCoreOutput(t *testing.T) {
 	dir := t.TempDir()
-	script := func(name, body string) string {
-		p := filepath.Join(dir, name)
-		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+	// A batch file stands in for the core on Windows, which runs no sh script.
+	script := func(name, body, batch string) string {
+		p, text := filepath.Join(dir, name), "#!/bin/sh\n"+body+"\n"
+		if runtime.GOOS == "windows" {
+			p, text = p+".cmd", "@echo off\r\n"+batch+"\r\n"
+		}
+		if err := os.WriteFile(p, []byte(text), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		return p
 	}
-	err := compileRuleSet(script("bad", "echo 'bad rule' >&2; exit 3"), "in.json", "out.srs")
+	err := compileRuleSet(script("bad", "echo 'bad rule' >&2; exit 3", "echo bad rule 1>&2\r\nexit /b 3"), "in.json", "out.srs")
 	if err == nil || !strings.Contains(err.Error(), "bad rule") {
 		t.Fatalf("want the core's own words, got %v", err)
 	}
-	if got := compileRuleSet(script("good", "exit 0"), "in.json", "out.srs"); got != nil {
+	if got := compileRuleSet(script("good", "exit 0", "exit /b 0"), "in.json", "out.srs"); got != nil {
 		t.Fatalf("got %v", got)
 	}
 }
@@ -489,8 +500,8 @@ func TestCompileRuleSetReportsTheCoreOutput(t *testing.T) {
 func TestGeoAssetDir(t *testing.T) {
 	prev := osExecutable
 	t.Cleanup(func() { osExecutable = prev })
-	osExecutable = func() (string, error) { return "/opt/noctis/noctis-host", nil }
-	if got := geoAssetDir(); got != "/opt/noctis" {
+	osExecutable = func() (string, error) { return filepath.FromSlash("/opt/noctis/noctis-host"), nil }
+	if got := geoAssetDir(); got != filepath.FromSlash("/opt/noctis") {
 		t.Fatalf("got %q", got)
 	}
 	osExecutable = func() (string, error) { return "", errors.New("no") }

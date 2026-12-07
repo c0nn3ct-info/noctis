@@ -1,0 +1,24 @@
+ Traffic is blocked: the capture stopped. Nothing leaves this Mac until you     
+ retry or restore.                                                              
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+ [Restore network  R]   [Retry  ↵]                                              

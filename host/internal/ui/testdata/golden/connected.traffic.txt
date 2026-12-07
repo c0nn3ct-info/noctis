@@ -1,0 +1,24 @@
+ noctis · CONNECTED n 1 Servers 2 Routes [3 Traffic] 4 Log 5 Tunnels 6 Settings 
+--------------------------------------------------------------------------------
+                                                                                
+  ▼ download 1.0 MiB/s   ▲ upload 64 KiB/s   peak 1.0 MiB/s                     
+                                                                                
+  1.0 MiB                                              ▂▂▃▄▅▆▇█▂▂▃▄▅▆▇█▂▂▃▄▅▆▇█ 
+        0                                              ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂ 
+           -3m                                                              now 
+                                                                                
+  SESSION DOWN       SESSION UP         CORE               ENDPOINT             
+  15 MiB             512 KiB            sing-box           socks5://127.0.0.…   
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+--------------------------------------------------------------------------------
+ CONNECTED nl-ams-1 · socks5://127.0.0.1:1080 · mode 0                          
+ 1-6 screens  ? help  q quit                                                    

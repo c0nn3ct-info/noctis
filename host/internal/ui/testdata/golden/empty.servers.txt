@@ -1,0 +1,24 @@
+ noctis · not connect [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
+--------------------------------------------------------------------------------
+                                                                                
+  No servers yet                                                                
+                                                                                
+  Press a to add one — paste a vless://, vmess://, ss:// or trojan:// share     
+  link.                                                                         
+  A subscription's servers appear here once `noctis subs add` has fetched it.   
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+--------------------------------------------------------------------------------
+ not connected · mode 0 (m to change, Enter to connect)                         
+ ↵ connect  a add  p ping  r refresh  x stop  / filter  ? help  q quit          

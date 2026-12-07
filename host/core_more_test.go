@@ -375,7 +375,7 @@ func TestMigrateLegacySingBoxMinimal(t *testing.T) {
 	// (dropping it would leave the rule matching nothing).
 	doc2b := map[string]any{
 		"route": map[string]any{"rules": []any{
-			map[string]any{"domain_regex": []any{"^rutracker\\..*$"}, "outbound": "proxy-out"},
+			map[string]any{"domain_regex": []any{"^(?:.*\\.)?rutracker\\..*$"}, "outbound": "proxy-out"},
 		}},
 	}
 	migrateLegacySingBox(doc2b)
@@ -396,14 +396,14 @@ func TestMigrateLegacySingBoxMinimal(t *testing.T) {
 }
 
 func TestReapStaleConfigsWithoutDirectory(t *testing.T) {
-	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "nope"))
+	setTempDir(t, filepath.Join(t.TempDir(), "nope"))
 	// No noctis directory at all: nothing to sweep, nothing to complain about.
 	reapStaleConfigs()
 }
 
 func TestReapStaleConfigsSkipsDirectories(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("TMPDIR", tmp)
+	setTempDir(t, tmp)
 	dir := filepath.Join(tmp, "noctis")
 	nested := filepath.Join(dir, "config-999999.json")
 	if err := os.MkdirAll(nested, 0o700); err != nil {

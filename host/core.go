@@ -19,6 +19,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"noctis/internal/compile"
 )
 
 type notifyFn func(event string, payload any)
@@ -40,6 +42,12 @@ type Core interface {
 	// InjectBindInterface binds proxy outbounds to a physical interface to
 	// bypass TUN-mode VPNs. An empty iface is a no-op that returns raw as-is.
 	InjectBindInterface(raw []byte, iface string) ([]byte, error)
+	// InjectGatewayDetour sends everything the core dials -- its proxies, its
+	// direct outbound, the resolvers that dial for themselves -- through the
+	// privileged broker's loopback SOCKS gateway while mode 3 holds the
+	// machine. It replaces InjectBindInterface rather than adding to it: the
+	// broker's filter blocks a socket bound to the physical adapter.
+	InjectGatewayDetour(raw []byte, gw compile.Gateway) ([]byte, error)
 	// RunArgs returns the exec arguments (excluding the binary itself) used to
 	// launch the core with the given config path and per-core data dir.
 	RunArgs(cfgPath, dataDir string) []string
@@ -197,9 +205,14 @@ func probeVersion(c Core) string {
 	if c.ID() == "mihomo" {
 		args = []string{"-v"}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	// Five seconds, not two: a cold first exec (Gatekeeper, a scanner) on a
+	// loaded machine took longer, and a probe that gives up reads as a core
+	// with no version - which picks the wrong config schema.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	out, _ := exec.CommandContext(ctx, bin, args...).Output()
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.WaitDelay = 200 * time.Millisecond
+	out, _ := cmd.Output()
 	return semverRe.FindString(string(out))
 }
 
@@ -383,6 +396,27 @@ type supervisor struct {
 	// outside the browser can rely on it; 0 picks a free one on every start.
 	// Carried on start/reload like bindPref.
 	listenPort int
+
+	// Mode 3 (tun_follow.go). life orders the two things that launch a core:
+	// a start, and the watch restarting one. want is the core session the
+	// extension asked for, kept so the watch can bring it back on the same
+	// port; follow is that session's watch; applied is the capture state the
+	// running core was built for. silenced is a child the watch is stopping
+	// to restart, whose exit the extension must not hear about: it would
+	// clear the browser's proxy for a core that is coming straight back.
+	// cmdSession is the session the running child was launched for.
+	life       sync.Mutex
+	want       *coreSession
+	follow     *tunFollower
+	applied    tunState
+	silenced   *exec.Cmd
+	cmdSession *coreSession
+	// retuning is true while the watch restarts the session's core.
+	retuning bool
+	// killed is the child stopChild had to kill. Its exit is no exit of its
+	// own, which Windows' ProcessState cannot tell: a process ended by
+	// TerminateProcess reads as exited there, with code 1.
+	killed *exec.Cmd
 }
 
 func (s *supervisor) setBindPref(pref string) {
@@ -423,11 +457,24 @@ func (s *supervisor) corePort() (int, error) {
 	return fixed, nil
 }
 
+// boundInterface is the adapter the helper's own dials are bound to. Under
+// mode 3 there is none: the broker's filter blocks a socket bound to the
+// physical adapter.
 func (s *supervisor) boundInterface() string {
 	s.mu.Lock()
-	pref := s.bindPref
+	pref, mode := s.bindPref, s.applied.mode
 	s.mu.Unlock()
+	if mode != tunDirect {
+		return ""
+	}
 	return resolveBindInterface(pref)
+}
+
+// tunGateway is the broker's gateway while the running core dials through it.
+func (s *supervisor) tunGateway() (compile.Gateway, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.applied.gw, s.applied.mode == tunThrough
 }
 
 func newSupervisor(notify notifyFn) *supervisor {
@@ -766,11 +813,23 @@ func clashAPIParams() (addr, secret string, err error) {
 	return fmt.Sprintf("127.0.0.1:%d", p), secret, nil
 }
 
+// errTUNHeld refuses a start while mode 3 holds the machine fail-closed.
+var errTUNHeld = errors.New("mode 3 holds this machine fail-closed; the browser core stays stopped until the capture recovers")
+
+// errSessionOver is a launch the session it was for did not live to see: a
+// stop came while the core was being started.
+var errSessionOver = errors.New("the core session was stopped while its core started")
+
+// start begins a core session: the core the extension asked for, on a port of
+// its own, and the watch that keeps it in step with mode 3. The core is built
+// for the capture as the watch first finds it.
 func (s *supervisor) start(core Core, raw json.RawMessage) (int, error) {
 	bin, err := core.Locate()
 	if err != nil {
 		return 0, err
 	}
+	s.life.Lock()
+	defer s.life.Unlock()
 
 	s.mu.Lock()
 	if s.cmd != nil {
@@ -783,26 +842,65 @@ func (s *supervisor) start(core Core, raw json.RawMessage) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	patched, err := core.InjectPort(raw, port)
-	if err != nil {
+	// A session held stopped by mode 3 is the one this start replaces.
+	s.endSession(nil)
+	sess := s.newSession(core, bin, raw, port)
+	f := newTUNFollower(dialTUN)
+	s.mu.Lock()
+	s.want, s.follow = sess, f
+	s.mu.Unlock()
+	f.start(func(st tunState) { s.retune(f, st) })
+
+	st := f.first(tunFirstWait)
+	if st.mode == tunHeld {
+		s.endSession(sess)
+		return 0, errTUNHeld
+	}
+	if err := s.launch(sess, st, false); err != nil {
+		s.endSession(sess)
 		return 0, err
 	}
-	iface := s.boundInterface()
-	if iface != "" {
-		// Surfaced in the extension's log view either way: binding outbounds to
-		// the wrong adapter is invisible from the browser side (the core starts,
-		// the SOCKS port binds, and every dial then goes nowhere), and so is not
-		// binding at all when the user asked for it.
-		if p2, err := core.InjectBindInterface(patched, iface); err == nil {
-			patched = p2
-			s.helperLog("bind_interface=%s", iface)
-		} else {
-			s.helperLog("bind_interface=%s not applied: %v", iface, err)
-		}
+	return port, nil
+}
+
+// launch runs a session's core on the session's port, built for the capture
+// state st. A launch the watch makes is quiet: if it fails, its caller says so
+// once, rather than the core's exit saying it as well.
+func (s *supervisor) launch(sess *coreSession, st tunState, quiet bool) error {
+	core, bin, port := sess.core, sess.bin, sess.port
+	patched, err := core.InjectPort(sess.raw, port)
+	if err != nil {
+		return err
 	}
-	if p, ok := core.(serverAddressPinner); ok {
-		if p2, err := p.PinServerAddresses(patched, iface, s.helperLog); err == nil {
-			patched = p2
+	if st.mode == tunThrough {
+		// No fallback to binding: a core that cannot be pointed at the gateway
+		// could only dial the adapter the filter blocks.
+		p2, err := core.InjectGatewayDetour(patched, st.gw)
+		if err != nil {
+			return fmt.Errorf("mode 3: %w", err)
+		}
+		patched = p2
+		s.helperLog("mode 3: dialling through the broker's gateway (capture generation %d)", st.gen)
+	} else {
+		iface := resolveBindInterface(s.bindPreference())
+		if iface != "" {
+			// Surfaced in the extension's log view either way: binding outbounds to
+			// the wrong adapter is invisible from the browser side (the core starts,
+			// the SOCKS port binds, and every dial then goes nowhere), and so is not
+			// binding at all when the user asked for it.
+			if p2, err := core.InjectBindInterface(patched, iface); err == nil {
+				patched = p2
+				s.helperLog("bind_interface=%s", iface)
+			} else {
+				s.helperLog("bind_interface=%s not applied: %v", iface, err)
+			}
+		}
+		// Not under mode 3: there the resolvers dial through the gateway, and
+		// the helper's own lookup of the server would meet the capture.
+		if p, ok := core.(serverAddressPinner); ok {
+			if p2, err := p.PinServerAddresses(patched, iface, s.helperLog); err == nil {
+				patched = p2
+			}
 		}
 	}
 	// Enable the Clash API for live traffic stats on cores that support it. The
@@ -828,7 +926,7 @@ func (s *supervisor) start(core Core, raw json.RawMessage) (int, error) {
 	}
 	dataDir, err := coreDataDir(core.ID())
 	if err != nil {
-		return 0, err
+		return err
 	}
 	var env []string
 	if p, ok := core.(geoPruner); ok {
@@ -844,7 +942,7 @@ func (s *supervisor) start(core Core, raw json.RawMessage) (int, error) {
 	}
 	cfgPath, err := writeTempConfig(patched, core.ConfigExt())
 	if err != nil {
-		return 0, err
+		return err
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -865,14 +963,31 @@ func (s *supervisor) start(core Core, raw json.RawMessage) (int, error) {
 
 	if err := cmd.Start(); err != nil {
 		cancel()
-		return 0, fmt.Errorf("spawn %s: %w", core.ID(), err)
+		return fmt.Errorf("spawn %s: %w", core.ID(), err)
 	}
 
 	statsCtx, statsCancel := context.WithCancel(ctx)
 	now := time.Now()
 	done := make(chan struct{})
 	s.mu.Lock()
+	if s.want != sess {
+		// Stopped while it was being spawned: the stop found nothing to stop,
+		// so this child is the launch's own to end.
+		s.mu.Unlock()
+		statsCancel()
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		cancel()
+		_ = os.Remove(cfgPath)
+		return errSessionOver
+	}
 	s.cmd = cmd
+	s.cmdSession = sess
+	if quiet {
+		// Silenced from the first moment, so an exit during startup is told
+		// once, by the watch, however it races the readiness check.
+		s.silenced = cmd
+	}
 	s.cancel = cancel
 	s.port = port
 	s.coreID = core.ID()
@@ -885,8 +1000,8 @@ func (s *supervisor) start(core Core, raw json.RawMessage) (int, error) {
 	go s.supervise(cmd, port, done)
 
 	if err := waitReady(port, coreBindTimeout, done); err != nil {
-		s.stop()
-		return 0, startFailure(core.ID(), err, tail.lines())
+		s.stopChild()
+		return startFailure(core.ID(), err, tail.lines())
 	}
 
 	// Seed a snapshot so a `stats` request before the first push still reports
@@ -895,7 +1010,23 @@ func (s *supervisor) start(core Core, raw json.RawMessage) (int, error) {
 	if statsAddr != "" {
 		go s.runStats(statsCtx, statsAddr, statsSecret, core.ID())
 	}
-	return port, nil
+	s.mu.Lock()
+	if quiet {
+		s.silenced = nil
+		if s.cmd != cmd {
+			// It bound, then exited before it was heard: still the watch's
+			// to tell.
+			s.mu.Unlock()
+			return startFailure(core.ID(), errCoreExited, tail.lines())
+		}
+	}
+	if s.want == sess {
+		// A stop that landed after the spawn has already reset this.
+		s.applied = st
+	}
+	s.mu.Unlock()
+	s.publish(sess, cmd.Process.Pid, now)
+	return nil
 }
 
 // statsSnapshot returns the last composed sample, or an empty (all-false caps)
@@ -926,6 +1057,12 @@ func (s *supervisor) supervise(cmd *exec.Cmd, port int, done chan struct{}) {
 	close(done)
 	s.mu.Lock()
 	owned := s.cmd == cmd
+	quiet := owned && s.silenced == cmd
+	killed := s.killed == cmd
+	if killed {
+		s.killed = nil
+	}
+	var sess *coreSession
 	if owned {
 		s.cmd = nil
 		if s.cancel != nil {
@@ -937,13 +1074,27 @@ func (s *supervisor) supervise(cmd *exec.Cmd, port int, done chan struct{}) {
 		}
 		s.port = 0
 		s.coreID = ""
+		sess = s.cmdSession
+		s.cmdSession = nil
+	}
+	if quiet {
+		s.silenced = nil
 	}
 	s.mu.Unlock()
-	if owned && s.notify != nil {
+	if !owned || quiet {
+		// Not ours, or a child the watch is restarting: the session goes on.
+		return
+	}
+	// A core that exits by itself, or is stopped, ends its session: the watch
+	// must not bring back a core the extension has been told is gone.
+	if sess != nil {
+		s.endSession(sess)
+	}
+	if s.notify != nil {
 		s.notify("child_exit", map[string]any{
 			"port":   port,
 			"error":  errString(err),
-			"exited": cmd.ProcessState != nil && cmd.ProcessState.Exited(),
+			"exited": !killed && cmd.ProcessState != nil && cmd.ProcessState.Exited(),
 		})
 	}
 }
@@ -956,7 +1107,15 @@ var stopGrace = 2 * time.Second
 // where os.Process.Signal refuses SIGTERM, and unix never reaches it.
 var signalTerm = func(p *os.Process) error { return p.Signal(syscall.SIGTERM) }
 
+// stop ends the core session and its core. The session goes first, so a
+// watch restarting the core at that moment finds nothing left to restart.
 func (s *supervisor) stop() {
+	s.endSession(nil)
+	s.stopChild()
+}
+
+// stopChild ends the running core, and leaves the session as it is.
+func (s *supervisor) stopChild() {
 	s.mu.Lock()
 	cmd := s.cmd
 	cancel := s.cancel
@@ -977,11 +1136,17 @@ func (s *supervisor) stop() {
 	if cmd == nil || cmd.Process == nil {
 		return
 	}
+	kill := func() {
+		s.mu.Lock()
+		s.killed = cmd
+		s.mu.Unlock()
+		_ = cmd.Process.Kill()
+	}
 	if err := signalTerm(cmd.Process); err != nil {
 		// Windows cannot deliver SIGTERM at all. Waiting out the grace period
 		// there only keeps the core on its port, and a connect inside that
 		// window is refused with "already running".
-		_ = cmd.Process.Kill()
+		kill()
 	}
 	// Read on the caller's goroutine, not inside the escalation: the value is
 	// only ever changed by a test, and reading it here keeps that change ordered
@@ -996,7 +1161,7 @@ func (s *supervisor) stop() {
 			// context now rather than sleeping out the grace period is the
 			// point of waiting on a signal instead of a clock.
 		case <-timer.C:
-			_ = cmd.Process.Kill()
+			kill()
 		}
 		if cancel != nil {
 			cancel()

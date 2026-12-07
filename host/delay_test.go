@@ -2,10 +2,13 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -30,7 +33,7 @@ func withFakeSingBox(t *testing.T, version string) {
 	stashVersionCache(t)
 	seedVersion(t, "sing-box", version)
 	t.Setenv("SINGBOX_BIN", fakeCoreBin(t, version))
-	t.Setenv("TMPDIR", t.TempDir())
+	setTempDir(t, t.TempDir())
 }
 
 func TestDelay(t *testing.T) {
@@ -96,16 +99,51 @@ func TestDelayTempDirFailures(t *testing.T) {
 	withFakeSingBox(t, "1.13.0")
 	file := filepath.Join(t.TempDir(), "file")
 	_ = os.WriteFile(file, nil, 0o600)
-	t.Setenv("TMPDIR", file)
+	setTempDir(t, file)
 	if _, err := newSupervisor(nil).delay(delayArgs{Config: delayConfig("ok", nil)}); err == nil {
 		t.Fatal("want a temp dir error")
 	}
+	// The directory exists and is the tester's, but nothing can be created in
+	// it: the failure is the config's file, not the directory. (Made 0o700
+	// first: a 0o500 parent would stop MkdirAll itself, which is the case
+	// above again.)
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: chmod only sets the read-only attribute, which does not stop creating files in a directory")
+	}
 	tmp := t.TempDir()
-	t.Setenv("TMPDIR", tmp)
-	_ = os.MkdirAll(filepath.Join(tmp, "noctis", "delay"), 0o500)
-	t.Cleanup(func() { _ = os.Chmod(filepath.Join(tmp, "noctis", "delay"), 0o700) })
-	if _, err := newSupervisor(nil).delay(delayArgs{Config: delayConfig("ok", nil)}); err == nil {
-		t.Fatal("want a create error")
+	setTempDir(t, tmp)
+	dir := filepath.Join(tmp, "noctis", "delay")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chmod(dir, 0o500)
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if _, err := newSupervisor(nil).delay(delayArgs{Config: delayConfig("ok", nil)}); err == nil || !strings.Contains(err.Error(), "tester-") {
+		t.Fatalf("want a create error, got %v", err)
+	}
+}
+
+// failDelayTransport answers the tester's readiness probe and fails the delay
+// request itself, the way a tester that dies between the two does.
+type failDelayTransport struct{}
+
+func (failDelayTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if strings.Contains(r.URL.Path, "/delay") {
+		return nil, errors.New("tester went away")
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// A delay request that gets no answer at all is the request's error, said as
+// a delay failure; driven here rather than left to a tester's timing.
+func TestDelayRequestFails(t *testing.T) {
+	withFakeSingBox(t, "1.13.0")
+	prev := delayHTTP
+	delayHTTP = &http.Client{Transport: failDelayTransport{}}
+	t.Cleanup(func() { delayHTTP = prev })
+	if _, err := newSupervisor(nil).delay(delayArgs{Config: delayConfig("ok", nil)}); err == nil ||
+		!strings.HasPrefix(err.Error(), "delay: ") || !strings.Contains(err.Error(), "tester went away") {
+		t.Fatalf("got %v", err)
 	}
 }
 

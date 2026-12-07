@@ -1,0 +1,43 @@
+log-level: debug
+allow-lan: false
+geodata-mode: true
+mode: rule
+interface-name: en0
+external-controller: 127.0.0.1:9090
+secret: s3cret
+listeners:
+    - listen: 127.0.0.1
+      name: mixed-in
+      port: 7890
+      type: mixed
+      udp: true
+proxies:
+    - ip: 10.0.0.2
+      ipv6: fd00::2
+      mtu: 1420
+      name: proxy-out
+      port: 51820
+      pre-shared-key: PSK
+      private-key: PRIV
+      public-key: PEER
+      reserved:
+        - 1
+        - 2
+        - 3
+      server: wg.example
+      type: wireguard
+      udp: true
+rules:
+    - DOMAIN-SUFFIX,ads.example,REJECT
+    - GEOSITE,category-ads-all,REJECT
+    - DOMAIN-SUFFIX,proxy.example,proxy-out
+    - DOMAIN-REGEX,^(?:.*\.)?rutracker\..*$,proxy-out
+    - GEOSITE,youtube,proxy-out
+    - GEOSITE,telegram,proxy-out
+    - GEOSITE,win-spy,proxy-out
+    - GEOIP,us,proxy-out
+    - DOMAIN-SUFFIX,intranet.local,DIRECT
+    - GEOSITE,private,DIRECT
+    - GEOIP,ru,DIRECT
+    - GEOIP,private,DIRECT
+    - MATCH,DIRECT

@@ -10,27 +10,45 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"testing"
 	"time"
+
+	"noctis/internal/observe"
 )
 
 func TestMain(m *testing.M) {
-	if os.Getenv("NOCTIS_FAKE_CORE") == "1" {
+	if os.Getenv("NOCTIS_FAKE_CORE") == "1" || isFakeCoreExe() {
 		fakeCoreMain()
 		return
 	}
+	// No test reaches this machine's broker or writes into its registry: a
+	// test that wants either installs a fake of its own.
+	defaultDialTUN, defaultOpenRegistry = dialTUN, openRegistry
+	dialTUN = func() (tunConn, error) { return nil, errors.New("no broker in tests") }
+	regDir, err := os.MkdirTemp("", "noctis-host-registry-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	openRegistry = func() (*observe.Registry, error) { return observe.Open(regDir), nil }
 	// Starting a core asks 1.1.1.1 for the proxy server's address. Tests stay
 	// off the network unless they swap the lookups themselves.
 	directLookup = answeringDirectLookup
-	os.Exit(m.Run())
+	code := m.Run()
+	removeFakeCores()
+	_ = os.RemoveAll(regDir)
+	os.Exit(code)
 }
 
 // fakeCoreMain emulates a proxy core. Behavior is driven by the config file
@@ -144,10 +162,67 @@ func fakeSocks(c net.Conn) {
 	_, _ = io.Copy(c, up)
 }
 
+// setTempDir points os.TempDir at dir for the test: TMPDIR on unix, TMP and
+// TEMP on Windows, which reads those instead.
+func setTempDir(t *testing.T, dir string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Setenv("TMP", dir)
+		t.Setenv("TEMP", dir)
+		return
+	}
+	t.Setenv("TMPDIR", dir)
+}
+
+// underAFile is a path no directory can be made at on any OS: one under a
+// regular file.
+func underAFile(t *testing.T) string {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(file, "nope")
+}
+
+// quickExit is a child that exits 0 at once on every OS: the test binary
+// running no tests.
+func quickExit(t *testing.T) *exec.Cmd {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return exec.Command(exe, "-test.run=^$")
+}
+
+// fakeCoreName is the name a fake core runs under where it cannot be a shell
+// script (Windows): the test binary itself, linked under this name.
+const fakeCoreName = "fake-core.exe"
+
+func isFakeCoreExe() bool {
+	exe, err := os.Executable()
+	return err == nil && filepath.Base(exe) == fakeCoreName
+}
+
+// fakeCoreVersion is the version the fake core answers: the script passes it in
+// NOCTIS_FAKE_VERSION; fake-core.exe reads it from the file beside it.
+func fakeCoreVersion() string {
+	if v := os.Getenv("NOCTIS_FAKE_VERSION"); v != "" {
+		return v
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	b, _ := os.ReadFile(exe + ".version")
+	return string(b)
+}
+
 func fakeCoreMain() {
 	args := os.Args[1:]
 	if len(args) > 0 && (args[0] == "version" || args[0] == "-v") {
-		fmt.Printf("fake core version %s (test)\n", os.Getenv("NOCTIS_FAKE_VERSION"))
+		fmt.Printf("fake core version %s (test)\n", fakeCoreVersion())
 		return
 	}
 	var cfgPath string
@@ -160,6 +235,11 @@ func fakeCoreMain() {
 	if err != nil {
 		os.Exit(3)
 	}
+	// A test that wants to read a config the helper deletes after the run
+	// names a file for a copy.
+	if p := os.Getenv("NOCTIS_FAKE_CONFIG_COPY"); p != "" {
+		_ = os.WriteFile(p, raw, 0o600)
+	}
 	var doc map[string]any
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		os.Exit(3)
@@ -170,7 +250,8 @@ func fakeCoreMain() {
 	}
 	behavior, _ := doc["test_behavior"].(string)
 	if behavior == "ignoreterm" {
-		signal.Ignore(syscall.SIGTERM)
+		// os.Interrupt is how CTRL_BREAK reaches a Go process on Windows.
+		signal.Ignore(syscall.SIGTERM, os.Interrupt)
 	}
 	if line, _ := doc["test_log"].(string); line != "" {
 		fmt.Fprintln(os.Stdout, line)
@@ -221,31 +302,6 @@ func fakeCoreMain() {
 		}
 	}
 	time.Sleep(30 * time.Second) // parked until SIGTERM / SIGKILL
-}
-
-// fakeCoreBin writes an executable shell wrapper: it answers a version probe
-// itself, and re-execs the test binary in fake-core mode for everything else.
-//
-// The version answer stays in the script on purpose. Starting the test binary
-// costs a process launch that instrumentation makes expensive — under -race it
-// outran probeVersion's own 2s exec budget on a loaded machine, and the version
-// then read as unknown. Nothing about answering `version` needs Go, and every
-// test that probes one is faster for not paying it.
-func fakeCoreBin(t *testing.T, version string) string {
-	t.Helper()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatalf("os.Executable: %v", err)
-	}
-	path := filepath.Join(t.TempDir(), "fake-core")
-	script := fmt.Sprintf(
-		"#!/bin/sh\ncase \"$1\" in\nversion|-v) echo \"fake core version %s (test)\"; exit 0;;\nesac\nNOCTIS_FAKE_CORE=1 NOCTIS_FAKE_VERSION=%q exec %q \"$@\"\n",
-		version, version, exe,
-	)
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatalf("write fake core: %v", err)
-	}
-	return path
 }
 
 // stashVersionCache swaps in an empty version cache for the test and restores

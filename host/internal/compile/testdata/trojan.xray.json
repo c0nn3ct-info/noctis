@@ -1,0 +1,154 @@
+{
+  "log": {
+    "loglevel": "info"
+  },
+  "inbounds": [
+    {
+      "listen": "127.0.0.1",
+      "port": 1080,
+      "protocol": "socks",
+      "settings": {
+        "auth": "noauth",
+        "udp": true
+      },
+      "sniffing": {
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ],
+        "enabled": true,
+        "routeOnly": false
+      },
+      "tag": "socks-in"
+    },
+    {
+      "listen": "127.0.0.1",
+      "port": 1081,
+      "protocol": "http",
+      "settings": {},
+      "sniffing": {
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ],
+        "enabled": true,
+        "routeOnly": false
+      },
+      "tag": "http-in"
+    }
+  ],
+  "outbounds": [
+    {
+      "protocol": "trojan",
+      "settings": {
+        "servers": [
+          {
+            "address": "de.example",
+            "password": "hunter2",
+            "port": 443
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "tcp",
+        "security": "tls",
+        "sockopt": {
+          "interface": "en0"
+        },
+        "tlsSettings": {
+          "fingerprint": "chrome",
+          "serverName": "de.example"
+        }
+      },
+      "tag": "proxy-out"
+    },
+    {
+      "protocol": "freedom",
+      "tag": "direct"
+    },
+    {
+      "protocol": "blackhole",
+      "tag": "block"
+    }
+  ],
+  "routing": {
+    "domainStrategy": "IPIfNonMatch",
+    "rules": [
+      {
+        "domain": [
+          "domain:ads.example"
+        ],
+        "outboundTag": "block",
+        "ruleTag": "noctis:block:domain",
+        "type": "field"
+      },
+      {
+        "domain": [
+          "geosite:category-ads-all"
+        ],
+        "outboundTag": "block",
+        "ruleTag": "noctis:block:geosite",
+        "type": "field"
+      },
+      {
+        "domain": [
+          "domain:proxy.example",
+          "regexp:^(?:.*\\.)?rutracker\\..*$"
+        ],
+        "outboundTag": "proxy-out",
+        "ruleTag": "noctis:proxy:domain",
+        "type": "field"
+      },
+      {
+        "domain": [
+          "geosite:youtube",
+          "geosite:telegram",
+          "geosite:win-spy"
+        ],
+        "outboundTag": "proxy-out",
+        "ruleTag": "noctis:proxy:geosite",
+        "type": "field"
+      },
+      {
+        "ip": [
+          "geoip:us"
+        ],
+        "outboundTag": "proxy-out",
+        "ruleTag": "noctis:proxy:geoip",
+        "type": "field"
+      },
+      {
+        "domain": [
+          "domain:intranet.local"
+        ],
+        "outboundTag": "direct",
+        "ruleTag": "noctis:direct:domain",
+        "type": "field"
+      },
+      {
+        "domain": [
+          "geosite:private"
+        ],
+        "outboundTag": "direct",
+        "ruleTag": "noctis:direct:geosite",
+        "type": "field"
+      },
+      {
+        "ip": [
+          "geoip:ru",
+          "geoip:private"
+        ],
+        "outboundTag": "direct",
+        "ruleTag": "noctis:direct:geoip",
+        "type": "field"
+      },
+      {
+        "network": "tcp,udp",
+        "outboundTag": "direct",
+        "type": "field"
+      }
+    ]
+  }
+}

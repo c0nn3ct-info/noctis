@@ -1,0 +1,186 @@
+{
+  "log": {
+    "level": "debug"
+  },
+  "dns": {
+    "final": "remote",
+    "servers": [
+      {
+        "detour": "proxy-out",
+        "server": "9.9.9.9",
+        "tag": "remote",
+        "type": "tls"
+      },
+      {
+        "bind_interface": "en0",
+        "server": "1.1.1.1",
+        "tag": "dns-direct",
+        "type": "udp"
+      }
+    ]
+  },
+  "inbounds": [
+    {
+      "listen": "127.0.0.1",
+      "listen_port": 1080,
+      "tag": "mixed-in",
+      "type": "mixed"
+    }
+  ],
+  "outbounds": [
+    {
+      "bind_interface": "en0",
+      "packet_encoding": "xudp",
+      "server": "nl.example",
+      "server_port": 443,
+      "tag": "proxy-out",
+      "tls": {
+        "alpn": [
+          "h2",
+          "http/1.1"
+        ],
+        "enabled": true,
+        "insecure": true,
+        "server_name": "nl.example",
+        "utls": {
+          "enabled": true,
+          "fingerprint": "firefox"
+        }
+      },
+      "transport": {
+        "headers": {
+          "Host": "cdn.example"
+        },
+        "path": "/ws",
+        "type": "ws"
+      },
+      "type": "vless",
+      "uuid": "d342d11e-d424-4583-b36e-524ab1f0afa4"
+    },
+    {
+      "tag": "direct",
+      "type": "direct"
+    }
+  ],
+  "route": {
+    "default_domain_resolver": {
+      "server": "dns-direct",
+      "strategy": "prefer_ipv4"
+    },
+    "final": "direct",
+    "rule_set": [
+      {
+        "download_detour": "proxy-out",
+        "format": "binary",
+        "tag": "geosite-category-ads-all",
+        "type": "remote",
+        "url": "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ads-all.srs"
+      },
+      {
+        "download_detour": "proxy-out",
+        "format": "binary",
+        "tag": "geosite-youtube",
+        "type": "remote",
+        "url": "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-youtube.srs"
+      },
+      {
+        "download_detour": "proxy-out",
+        "format": "binary",
+        "tag": "geosite-telegram",
+        "type": "remote",
+        "url": "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-telegram.srs"
+      },
+      {
+        "download_detour": "proxy-out",
+        "format": "binary",
+        "tag": "geoip-us",
+        "type": "remote",
+        "url": "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-us.srs"
+      },
+      {
+        "download_detour": "proxy-out",
+        "format": "binary",
+        "tag": "geosite-private",
+        "type": "remote",
+        "url": "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-private.srs"
+      },
+      {
+        "download_detour": "proxy-out",
+        "format": "binary",
+        "tag": "geoip-ru",
+        "type": "remote",
+        "url": "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs"
+      }
+    ],
+    "rules": [
+      {
+        "action": "sniff"
+      },
+      {
+        "action": "hijack-dns",
+        "protocol": "dns"
+      },
+      {
+        "action": "reject",
+        "domain_suffix": [
+          "ads.example"
+        ]
+      },
+      {
+        "action": "reject",
+        "rule_set": [
+          "geosite-category-ads-all"
+        ]
+      },
+      {
+        "domain_suffix": [
+          "proxy.example"
+        ],
+        "outbound": "proxy-out"
+      },
+      {
+        "domain_regex": [
+          "^(?:.*\\.)?rutracker\\..*$"
+        ],
+        "outbound": "proxy-out"
+      },
+      {
+        "outbound": "proxy-out",
+        "rule_set": [
+          "geosite-youtube",
+          "geosite-telegram"
+        ]
+      },
+      {
+        "outbound": "proxy-out",
+        "rule_set": [
+          "geoip-us"
+        ]
+      },
+      {
+        "domain_suffix": [
+          "intranet.local"
+        ],
+        "outbound": "direct"
+      },
+      {
+        "outbound": "direct",
+        "rule_set": [
+          "geosite-private"
+        ]
+      },
+      {
+        "outbound": "direct",
+        "rule_set": [
+          "geoip-ru"
+        ]
+      }
+    ]
+  },
+  "experimental": {
+    "clash_api": {
+      "external_controller": "127.0.0.1:9090",
+      "secret": "s3cret"
+    }
+  }
+}

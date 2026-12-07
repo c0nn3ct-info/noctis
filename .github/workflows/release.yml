@@ -13,7 +13,11 @@ on:
 
 env:
   GO_VERSION: '1.25'
-  SINGBOX_VERSION: '1.10.7'
+  # Both archives carry this sing-box. Keep it in step with
+  # site/public/cores.env, the pin the installers fetch: the helper installers
+  # ignore the bundled copy, and the CLI's mode 3 needs 1.12 or newer
+  # (internal/compile).
+  SINGBOX_VERSION: '1.13.13'
 
 permissions:
   contents: write
@@ -73,6 +77,22 @@ jobs:
           go build -trimpath -ldflags="-s -w -X main.hostVersion=${{ needs.resolve-version.outputs.version_noV }}" \
             -o "dist/noctis-host${{ matrix.ext }}" .
 
+      - name: Build the noctis CLI and its privileged component
+        env:
+          GOOS: ${{ matrix.os }}
+          GOARCH: ${{ matrix.arch }}
+          CGO_ENABLED: '0'
+          V: ${{ needs.resolve-version.outputs.version_noV }}
+        run: |
+          set -euo pipefail
+          mkdir -p cli-dist
+          # One version in both: the CLI installs the broker beside it and the
+          # broker reports the same version back (cmd/noctis-broker/identity.go).
+          go build -trimpath -ldflags="-s -w -X noctis/internal/app.Version=${V}" \
+            -o "cli-dist/noctis${{ matrix.ext }}" ./cmd/noctis
+          go build -trimpath -ldflags="-s -w -X main.version=${V}" \
+            -o "cli-dist/noctis-broker${{ matrix.ext }}" ./cmd/noctis-broker
+
       - name: Download sing-box
         env:
           SB_OS: ${{ matrix.os }}
@@ -80,20 +100,27 @@ jobs:
           SB_EXT: ${{ matrix.sb_ext }}
         run: |
           set -euo pipefail
-          NAME="sing-box-${SINGBOX_VERSION}-${SB_OS}-${SB_ARCH}"
-          URL="https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VERSION}/${NAME}.${SB_EXT}"
-          TMP="$(mktemp -d)"
-          echo "downloading $URL"
-          curl -fL "$URL" -o "$TMP/sb.${SB_EXT}"
-          if [[ "$SB_EXT" == "zip" ]]; then
-            unzip -q "$TMP/sb.${SB_EXT}" -d "$TMP"
-            cp "$TMP/${NAME}/sing-box.exe" "dist/sing-box.exe"
-          else
-            tar -xzf "$TMP/sb.${SB_EXT}" -C "$TMP"
-            cp "$TMP/${NAME}/sing-box" "dist/sing-box"
-            chmod +x "dist/sing-box"
-          fi
-          rm -rf "$TMP"
+          # fetch <version> <dir>: sing-box <version> for this target into <dir>.
+          # The CLI's archive takes the same copy.
+          fetch() {
+            local name="sing-box-$1-${SB_OS}-${SB_ARCH}"
+            local url="https://github.com/SagerNet/sing-box/releases/download/v$1/${name}.${SB_EXT}"
+            local tmp
+            tmp="$(mktemp -d)"
+            echo "downloading $url"
+            curl -fL "$url" -o "$tmp/sb.${SB_EXT}"
+            if [[ "$SB_EXT" == "zip" ]]; then
+              unzip -q "$tmp/sb.${SB_EXT}" -d "$tmp"
+              cp "$tmp/${name}/sing-box.exe" "$2/sing-box.exe"
+            else
+              tar -xzf "$tmp/sb.${SB_EXT}" -C "$tmp"
+              cp "$tmp/${name}/sing-box" "$2/sing-box"
+              chmod +x "$2/sing-box"
+            fi
+            rm -rf "$tmp"
+          }
+          fetch "$SINGBOX_VERSION" dist
+          cp dist/sing-box* cli-dist/
 
       - name: Stage install scripts
         run: |
@@ -119,9 +146,33 @@ jobs:
             echo "asset=$PKG_NAME.tar.gz" >> "$GITHUB_OUTPUT"
           fi
 
+      # A separate archive, so the installers that fetch noctis-host-<tag>-* by
+      # name, and the helper's own sing-box pin, stay as they are.
+      - name: Package the CLI archive
+        id: clipack
+        env:
+          PKG_NAME: noctis-${{ needs.resolve-version.outputs.version }}-${{ matrix.os }}-${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          STAGE="$(mktemp -d)/$PKG_NAME"
+          mkdir -p "$STAGE"
+          cp cli-dist/* "$STAGE/"
+          cp LICENSE "$STAGE/"
+          cp cmd/noctis/README.md "$STAGE/README.md"
+          cd "$(dirname "$STAGE")"
+          if [[ "${{ matrix.archive }}" == "zip" ]]; then
+            zip -qr "$GITHUB_WORKSPACE/$PKG_NAME.zip" "$PKG_NAME"
+            echo "asset=$PKG_NAME.zip" >> "$GITHUB_OUTPUT"
+          else
+            tar -czf "$GITHUB_WORKSPACE/$PKG_NAME.tar.gz" "$PKG_NAME"
+            echo "asset=$PKG_NAME.tar.gz" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checksum
         working-directory: ${{ github.workspace }}
-        run: sha256sum "${{ steps.pack.outputs.asset }}" > "${{ steps.pack.outputs.asset }}.sha256"
+        run: |
+          sha256sum "${{ steps.pack.outputs.asset }}" > "${{ steps.pack.outputs.asset }}.sha256"
+          sha256sum "${{ steps.clipack.outputs.asset }}" > "${{ steps.clipack.outputs.asset }}.sha256"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -130,12 +181,21 @@ jobs:
           path: |
             ${{ steps.pack.outputs.asset }}
             ${{ steps.pack.outputs.asset }}.sha256
+            ${{ steps.clipack.outputs.asset }}
+            ${{ steps.clipack.outputs.asset }}.sha256
           if-no-files-found: error
           retention-days: 1
 
   release:
     needs: [resolve-version, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      # Build provenance: `gh attestation verify <archive> -R c0nn3ct-info/noctis`
+      # proves an archive came from this workflow, which stands in for a code
+      # signature until the binaries are signed.
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout (need the tag for release notes)
         uses: actions/checkout@v4
@@ -166,8 +226,15 @@ jobs:
           mkdir -p release
           find artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name '*.sha256' \) -exec mv {} release/ \;
           cd release
-          cat *.sha256 > SHA256SUMS
-          rm -f *.sha256
+          cat ./*.sha256 > SHA256SUMS
+          rm -f ./*.sha256
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            release/*.tar.gz
+            release/*.zip
 
       - name: Build release notes from tag annotation
         env:

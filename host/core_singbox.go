@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"noctis/internal/compile"
 )
 
 func init() { registerCore(singBoxCore{}) }
@@ -123,6 +125,112 @@ func (singBoxCore) InjectBindInterface(raw []byte, iface string) ([]byte, error)
 	}
 	bindDirectResolvers(doc, iface)
 	return json.MarshalIndent(doc, "", "  ")
+}
+
+// InjectGatewayDetour routes the whole config through the broker's gateway.
+// Keys per sing-box's own reference:
+//   - shared dial fields, https://sing-box.sagernet.org/configuration/shared/dial/
+//     -- `detour` is "the tag of the upstream outbound", and "if enabled, all
+//     other fields will be ignored", so a bind_interface left beside it would
+//     be dead weight and is dropped;
+//   - socks outbound, https://sing-box.sagernet.org/configuration/outbound/socks/
+//     -- `server`, `server_port`, `version`, `username`, `password`.
+//
+// A proxy that already names a detour is a chain whose first hop carries the
+// gateway, so it is left alone. "direct" is rewritten in place into the
+// gateway under its own tag, so the rules, the final and a resolver that name
+// it keep working; an outbound already called "gateway" gives way to the
+// broker's. route.auto_detect_interface and default_interface would bind every
+// outbound to the adapter the filter blocks, so they go too.
+func (singBoxCore) InjectGatewayDetour(raw []byte, gw compile.Gateway) ([]byte, error) {
+	if err := checkGateway(gw); err != nil {
+		return nil, err
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, err
+	}
+	socks := func(tag string) map[string]any {
+		return map[string]any{
+			"type": "socks", "tag": tag, "version": "5",
+			"server": compile.DefaultListen, "server_port": gw.Port,
+			"username": gw.User, "password": gw.Pass,
+		}
+	}
+	obs, _ := doc["outbounds"].([]any)
+	kept := make([]any, 0, len(obs)+1)
+	for _, ob := range obs {
+		m, ok := ob.(map[string]any)
+		if !ok {
+			kept = append(kept, ob)
+			continue
+		}
+		tag, _ := m["tag"].(string)
+		t, _ := m["type"].(string)
+		switch {
+		case tag == compile.GatewayTag:
+			continue
+		case t == "direct":
+			m = socks(tag)
+		case isProxyOutboundType(t):
+			detourToGateway(m)
+		}
+		kept = append(kept, m)
+	}
+	doc["outbounds"] = append(kept, socks(compile.GatewayTag))
+	// WireGuard is an endpoint since 1.13 and takes the same dial fields.
+	if eps, ok := doc["endpoints"].([]any); ok {
+		for _, ep := range eps {
+			if m, ok := ep.(map[string]any); ok {
+				if t, _ := m["type"].(string); isProxyOutboundType(t) {
+					detourToGateway(m)
+				}
+			}
+		}
+	}
+	detourDirectResolvers(doc)
+	if route, ok := doc["route"].(map[string]any); ok {
+		delete(route, "auto_detect_interface")
+		delete(route, "default_interface")
+	}
+	return json.MarshalIndent(doc, "", "  ")
+}
+
+// detourToGateway points one dialer at the gateway unless it already names a
+// hop of its own.
+func detourToGateway(m map[string]any) {
+	delete(m, "bind_interface")
+	if d, _ := m["detour"].(string); d == "" {
+		m["detour"] = compile.GatewayTag
+	}
+}
+
+// detourDirectResolvers is bindDirectResolvers for mode 3: the resolvers that
+// dial for themselves -- the one the proxy server's own name is looked up
+// with among them -- dial through the gateway. A resolver naming a detour
+// already leaves through that outbound: the remote one rides the proxy,
+// inside the tunnel, which is where the user's queries belong. fakeip and
+// hosts answer from memory and take no dial fields, which sing-box refuses on
+// them. A legacy (pre-1.12, untyped) resolver is left as bindDirectResolvers
+// leaves it: an old sing-box knows no dial fields there, and with no binding
+// its queries follow the default route into the capture, which answers them.
+func detourDirectResolvers(doc map[string]any) {
+	dns, ok := doc["dns"].(map[string]any)
+	if !ok {
+		return
+	}
+	servers, _ := dns["servers"].([]any)
+	for _, s := range servers {
+		m, ok := s.(map[string]any)
+		if !ok {
+			continue
+		}
+		switch t, _ := m["type"].(string); t {
+		case "", "fakeip", "hosts":
+			continue
+		}
+		detourToGateway(m)
+	}
 }
 
 // bindDirectResolvers puts the same interface under the DNS servers that dial

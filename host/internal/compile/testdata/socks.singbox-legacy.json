@@ -1,0 +1,135 @@
+{
+  "log": {
+    "level": "warn"
+  },
+  "dns": {
+    "final": "remote",
+    "rules": [
+      {
+        "outbound": [
+          "any"
+        ],
+        "server": "local"
+      }
+    ],
+    "servers": [
+      {
+        "address": "https://1.1.1.1/dns-query",
+        "detour": "proxy-out",
+        "tag": "remote"
+      },
+      {
+        "address": "local",
+        "detour": "direct",
+        "tag": "local"
+      }
+    ],
+    "strategy": "prefer_ipv4"
+  },
+  "inbounds": [
+    {
+      "listen": "127.0.0.1",
+      "listen_port": 1080,
+      "sniff": true,
+      "tag": "socks-in",
+      "type": "socks"
+    },
+    {
+      "listen": "127.0.0.1",
+      "listen_port": 1081,
+      "sniff": true,
+      "tag": "http-in",
+      "type": "http"
+    }
+  ],
+  "outbounds": [
+    {
+      "bind_interface": "en0",
+      "password": "pass",
+      "server": "1.2.3.4",
+      "server_port": 1080,
+      "tag": "proxy-out",
+      "type": "socks",
+      "username": "user",
+      "version": "5"
+    },
+    {
+      "tag": "direct",
+      "type": "direct"
+    },
+    {
+      "tag": "block",
+      "type": "block"
+    },
+    {
+      "tag": "dns-out",
+      "type": "dns"
+    }
+  ],
+  "route": {
+    "final": "direct",
+    "rules": [
+      {
+        "outbound": "dns-out",
+        "protocol": "dns"
+      },
+      {
+        "domain_suffix": [
+          "ads.example"
+        ],
+        "outbound": "block"
+      },
+      {
+        "geosite": [
+          "category-ads-all"
+        ],
+        "outbound": "block"
+      },
+      {
+        "domain_suffix": [
+          "proxy.example"
+        ],
+        "outbound": "proxy-out"
+      },
+      {
+        "domain_regex": [
+          "^(?:.*\\.)?rutracker\\..*$"
+        ],
+        "outbound": "proxy-out"
+      },
+      {
+        "geosite": [
+          "youtube",
+          "telegram",
+          "win-spy"
+        ],
+        "outbound": "proxy-out"
+      },
+      {
+        "geoip": [
+          "us"
+        ],
+        "outbound": "proxy-out"
+      },
+      {
+        "domain_suffix": [
+          "intranet.local"
+        ],
+        "outbound": "direct"
+      },
+      {
+        "geosite": [
+          "private"
+        ],
+        "outbound": "direct"
+      },
+      {
+        "geoip": [
+          "ru",
+          "private"
+        ],
+        "outbound": "direct"
+      }
+    ]
+  }
+}

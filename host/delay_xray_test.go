@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"noctis/internal/compile"
 )
 
 func xrayDelayConfig(behavior string) []byte {
@@ -114,5 +116,32 @@ func TestXrayTesterConfig(t *testing.T) {
 	}
 	if len(doc["outbounds"].([]any)) != 1 {
 		t.Fatalf("other outbounds kept: %s", out)
+	}
+}
+
+// Under mode 3 the xray tester dials through the broker's gateway, as the
+// sing-box tester and the running core do.
+func TestDelayViaXrayDialsThroughTheGateway(t *testing.T) {
+	withFakeXray(t)
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer target.Close()
+	copied := filepath.Join(t.TempDir(), "tester.json")
+	t.Setenv("NOCTIS_FAKE_CONFIG_COPY", copied)
+	sup := newSupervisor(nil)
+	sup.mu.Lock()
+	sup.applied = tunState{mode: tunThrough, gen: 1, gw: testGW}
+	sup.mu.Unlock()
+
+	if r, err := sup.delay(delayArgs{Core: "xray", Config: xrayDelayConfig("socks"), URL: target.URL, TimeoutMs: 3000}); err != nil || r.MS <= 0 {
+		t.Fatalf("a delay under mode 3: %+v %v", r, err)
+	}
+	raw, err := os.ReadFile(copied)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg := string(raw); !strings.Contains(cfg, `"`+compile.GatewayTag+`"`) || !strings.Contains(cfg, fmt.Sprint(testGW.Port)) {
+		t.Fatalf("the tester does not dial the gateway:\n%s", cfg)
 	}
 }

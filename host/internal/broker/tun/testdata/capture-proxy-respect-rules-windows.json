@@ -1,0 +1,113 @@
+{
+  "dns": {
+    "final": "dns-upstream",
+    "rules": [
+      {
+        "action": "route",
+        "inbound": [
+          "tun-in"
+        ],
+        "query_type": [
+          "A",
+          "AAAA"
+        ],
+        "rewrite_ttl": 1,
+        "server": "fakeip"
+      }
+    ],
+    "servers": [
+      {
+        "inet4_range": "198.18.0.0/15",
+        "inet6_range": "fc00::/18",
+        "tag": "fakeip",
+        "type": "fakeip"
+      },
+      {
+        "detour": "upstream",
+        "server": "1.1.1.1",
+        "tag": "dns-upstream",
+        "type": "udp"
+      },
+      {
+        "server": "1.1.1.1",
+        "tag": "dns-gateway",
+        "type": "udp"
+      }
+    ]
+  },
+  "inbounds": [
+    {
+      "address": [
+        "172.19.0.1/30",
+        "fdfe:dcba:9876::1/126"
+      ],
+      "auto_route": true,
+      "interface_name": "noctis0",
+      "mtu": 9000,
+      "stack": "gvisor",
+      "strict_route": true,
+      "tag": "tun-in",
+      "type": "tun"
+    },
+    {
+      "listen": "127.0.0.1",
+      "listen_port": 18081,
+      "tag": "gateway-in",
+      "type": "socks",
+      "users": [
+        {
+          "password": "gatewaypass01234567",
+          "username": "gatewayuser01234567"
+        }
+      ]
+    }
+  ],
+  "log": {
+    "level": "warn"
+  },
+  "outbounds": [
+    {
+      "password": "upstreampass0123456",
+      "server": "127.0.0.1",
+      "server_port": 18080,
+      "tag": "upstream",
+      "type": "socks",
+      "username": "upstreamuser0123456",
+      "version": "5"
+    },
+    {
+      "tag": "direct",
+      "type": "direct"
+    }
+  ],
+  "route": {
+    "auto_detect_interface": true,
+    "default_domain_resolver": {
+      "server": "dns-gateway",
+      "strategy": "prefer_ipv4"
+    },
+    "final": "upstream",
+    "rules": [
+      {
+        "action": "route",
+        "inbound": [
+          "gateway-in"
+        ],
+        "outbound": "direct"
+      },
+      {
+        "action": "sniff",
+        "inbound": [
+          "tun-in"
+        ]
+      },
+      {
+        "action": "hijack-dns",
+        "inbound": [
+          "tun-in"
+        ],
+        "protocol": "dns"
+      }
+    ]
+  }
+}
