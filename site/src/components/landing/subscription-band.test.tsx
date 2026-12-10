@@ -13,6 +13,9 @@ const order = (c: HTMLElement) =>
     .slice()
     .sort((a, b) => offset(a) - offset(b))
     .map((r) => r.getAttribute('data-server'));
+// The refresh animation runs on real frames; see the two refresh tests.
+const ANIMATION_WAIT_MS = 10_000;
+const TEST_LIMIT_MS = 15_000;
 const meta = (c: HTMLElement) => c.querySelector('[data-meta]') as HTMLElement;
 const used = (c: HTMLElement) => c.querySelector('[data-used]') as HTMLElement;
 const gauge = (c: HTMLElement, half: string) =>
@@ -88,16 +91,17 @@ describe('SubscriptionBand', () => {
 
     await user.click(refresh());
     // The reading travels over the time the request would plausibly take, so
-    // the wait has to outlast it.
+    // the wait has to outlast it. Every frame re-renders the card, and with the
+    // whole suite loading the machine those 900 ms of frames have taken over 3 s.
     await waitFor(() => expect(meta(container)).toHaveTextContent(t('home.subs.updated_now')), {
-      timeout: 3000,
+      timeout: ANIMATION_WAIT_MS,
     });
 
     // More traffic than there was, and never less: a provider's counter only
     // goes one way.
     expect(Number(used(container).textContent?.replace(/[^\d.]/g, ''))).toBeGreaterThan(before);
     expect(rows(container)).toHaveLength(3);
-  });
+  }, TEST_LIMIT_MS);
 
   it('says it is working while it works', async () => {
     const user = userEvent.setup();
@@ -107,11 +111,12 @@ describe('SubscriptionBand', () => {
 
     expect(meta(container)).toHaveTextContent(t('home.subs.fetching'));
     // The reading travels over the time the request would plausibly take, so
-    // the wait has to outlast it.
+    // the wait has to outlast it. Every frame re-renders the card, and with the
+    // whole suite loading the machine those 900 ms of frames have taken over 3 s.
     await waitFor(() => expect(meta(container)).toHaveTextContent(t('home.subs.updated_now')), {
-      timeout: 3000,
+      timeout: ANIMATION_WAIT_MS,
     });
-  });
+  }, TEST_LIMIT_MS);
 
   it('marks the server the tunnel is on, and follows a pick', async () => {
     const user = userEvent.setup();
