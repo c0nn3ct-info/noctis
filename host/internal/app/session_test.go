@@ -245,7 +245,7 @@ func TestUpErrors(t *testing.T) {
 	if _, err := a.Up(ctx, UpInput{Ref: "Frankfurt", Core: domain.CoreSingBox}); !errors.Is(err, ErrNoInstalledCore) {
 		t.Errorf("asked core missing: %v", err)
 	}
-	if _, err := a.AddServers([]string{"hysteria2://pw@hy.example:443#HY", "vless://d342d11e-d424-4583-b36e-524ab1f0afa4@h.example:443?type=kcp#KCP"}); err != nil {
+	if _, err := a.AddServers([]string{"hysteria2://pw@hy.example:443#HY", "vless://d342d11e-d424-4583-b36e-524ab1f0afa4@h.example:443?type=meek#KCP"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.Up(ctx, UpInput{Ref: "HY", Core: domain.CoreXray}); !errors.Is(err, compile.ErrUnsupported) {

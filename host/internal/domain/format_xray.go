@@ -187,10 +187,55 @@ func xrayTransport(ss map[string]any) *Transport {
 			t.Extra[k] = v
 		}
 		return t
+	case "quic":
+		q := asRec(ss["quicSettings"])
+		return quicTransport(asStr(q["security"]), asStr(q["key"]), asStr(asRec(q["header"])["type"]))
+	case "kcp", "mkcp":
+		// finalmask is where xray 26.3 keeps the seed and header, so it wins
+		// over the old kcpSettings.
+		if fm := asRec(ss["finalmask"]); fm != nil {
+			return kcpFromFinalmask(fm["udp"])
+		}
+		k := asRec(ss["kcpSettings"])
+		header := asRec(k["header"])
+		return kcpTransport(asStr(k["seed"]), asStr(header["type"]), asStr(header["domain"]))
 	default:
-		// kcp/mkcp, quic, meek: kept visible in the list, flagged.
+		// meek: kept visible in the list, flagged.
 		return &Transport{Kind: TransportUnsupported, Type: network}
 	}
+}
+
+// kcpFromFinalmask is the reverse of compile's mask list: [header mask?, mkcp
+// mask] only. Anything else (header-custom, two headers, a missing or misplaced
+// mkcp mask, an aes mask without a password) has no field in the model, so the
+// server stays listed as unsupported rather than being dialled as another tunnel.
+func kcpFromFinalmask(udp any) *Transport {
+	unreadable := &Transport{Kind: TransportUnsupported, Type: "kcp+finalmask"}
+	list, _ := udp.([]any)
+	if len(list) < 1 || len(list) > 2 {
+		return unreadable
+	}
+	last := asRec(list[len(list)-1])
+	seed := ""
+	switch asStr(last["type"]) {
+	case "mkcp-aes128gcm":
+		if seed = asStr(asRec(last["settings"])["password"]); seed == "" {
+			return unreadable
+		}
+	case "mkcp-original":
+	default:
+		return unreadable
+	}
+	if len(list) == 1 {
+		return kcpTransport(seed, "", "")
+	}
+	head := asRec(list[0])
+	for header, maskType := range KCPHeaderMasks {
+		if asStr(head["type"]) == maskType {
+			return kcpTransport(seed, header, asStr(asRec(head["settings"])["domain"]))
+		}
+	}
+	return unreadable
 }
 
 // xrayEndpoint finds the host and port: vless/vmess under settings.vnext[0],

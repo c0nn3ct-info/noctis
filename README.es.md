@@ -44,9 +44,9 @@ Noctis es un cliente proxy gratuito para VLESS, VMess, Trojan, Shadowsocks, Hyst
 
 ## 🔌 Protocolos de proxy compatibles
 
-`VLESS` · `VLESS Reality` · `VMess` · `Trojan` · `Shadowsocks` · `Hysteria/2` · `TUIC` · `WireGuard` · `AnyTLS` · `ShadowTLS`
+`VLESS` · `VLESS Reality` · `VMess` · `Trojan` · `Shadowsocks` · `Hysteria/2` · `TUIC` · `WireGuard` · `AnyTLS` · `ShadowTLS` · `ShadowsocksR` · `AmneziaWG` · `Snell` · `Mieru` · `NaïveProxy` · `OpenVPN` · `SSH`
 
-Noctis admite VLESS (incluido VLESS Reality), VMess, Trojan, Shadowsocks, Hysteria2, TUIC, WireGuard, AnyTLS y ShadowTLS. Las configuraciones de los paneles V2Ray, Xray y 3X-UI funcionan tal cual — pega un enlace de compartir o una URL de suscripción y la extensión la traduce automáticamente a la configuración del motor correspondiente. Cualquier motor acepta TLS, Reality y el flujo XTLS vision; xhttp es exclusivo de xray-core.
+Noctis admite VLESS (incluido VLESS Reality), VMess, Trojan, Shadowsocks, ShadowsocksR, Hysteria2, TUIC, WireGuard, AmneziaWG, AnyTLS, ShadowTLS, Snell, Mieru, NaïveProxy, SSH y OpenVPN (archivos .ovpn). Las configuraciones de los paneles V2Ray, Xray y 3X-UI funcionan tal cual — pega un enlace de compartir o una URL de suscripción y la extensión la traduce automáticamente a la configuración del motor correspondiente. Cualquier motor acepta TLS, Reality y el flujo XTLS vision; xhttp es exclusivo de xray-core.
 
 ## 🧩 Cómo funciona
 
@@ -159,7 +159,7 @@ Una VPN tuneliza todas las aplicaciones de tu sistema a través de una única co
 Sí. Noctis pasa los parámetros de Reality (Server Name, Fingerprint, SNI, Dest, clave pública, short ID) al componente local sin modificarlos y ejecuta el servidor en un motor que los admite — xray ofrece el flujo XTLS-vision completo. Pega un enlace de compartir `vless://...flow=xtls-rprx-vision&security=reality` y la extensión importa todos los campos.
 
 **¿Qué protocolos de proxy admite Noctis?**
-VLESS, VMess, Trojan, Shadowsocks, Hysteria/2, TUIC, WireGuard, AnyTLS, ShadowTLS, SOCKS y HTTP — sobre tcp, ws, grpc, httpupgrade, http o xhttp, con TLS, Reality o el flujo XTLS vision. Los enlaces de V2Ray y Xray funcionan tal cual.
+VLESS, VMess, Trojan, Shadowsocks, ShadowsocksR, Hysteria/2, TUIC, WireGuard, AmneziaWG, AnyTLS, ShadowTLS, Snell, Mieru, NaïveProxy, OpenVPN, SSH, SOCKS y HTTP — sobre tcp, ws, grpc, httpupgrade, http, xhttp, mKCP o QUIC, con TLS, Reality o el flujo XTLS vision. Los enlaces de V2Ray y Xray funcionan tal cual.
 
 **¿Es seguro usar una extensión proxy de Chrome?**
 Más segura que la mayoría. Noctis no envía nada a su desarrollador — ni analíticas, ni telemetría, ni configuración remota. Las configuraciones de servidor se quedan en el almacenamiento del navegador. El componente local se ejecuta sin permisos de administrador. La lista completa de permisos y su justificación están en la [política de privacidad](./site/PRIVACY.md).

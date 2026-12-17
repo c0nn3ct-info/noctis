@@ -18,6 +18,14 @@ func TestSupportedByProtocol(t *testing.T) {
 		// mihomo has shadowtls only as a shadowsocks plugin, not an outbound.
 		{ShadowTLS, []Core{CoreSingBox}},
 		{Shadowsocks, []Core{CoreSingBox, CoreXray, CoreMihomo}},
+		// sing-box removed SSR in 1.6 and xray never had it.
+		{SSR, []Core{CoreMihomo}},
+		// Snell has no outbound in sing-box or xray.
+		{Snell, []Core{CoreMihomo}},
+		// Mieru has no outbound in sing-box or xray either.
+		{Mieru, []Core{CoreMihomo}},
+		// NaïveProxy is sing-box's cronet outbound; no other core has one.
+		{Naive, []Core{CoreSingBox}},
 	}
 	for _, tc := range cases {
 		got := SupportedBy(&Server{Protocol: tc.protocol})
@@ -46,6 +54,75 @@ func TestTransportSupport(t *testing.T) {
 	}
 }
 
+// v2ray QUIC: xray dropped it in 24.9.7 and mihomo never had it, so sing-box
+// alone carries it, and only inside TLS.
+func TestQUICTransportSupport(t *testing.T) {
+	tls := &Security{Kind: SecurityTLS}
+	quic := func(p Protocol, sec *Security) *Server {
+		return &Server{Protocol: p, Transport: &Transport{Kind: TransportQUIC}, Security: sec}
+	}
+	for _, p := range []Protocol{VLESS, VMess, Trojan} {
+		if got := SupportedBy(quic(p, tls)); !reflect.DeepEqual(got, []Core{CoreSingBox}) {
+			t.Errorf("%s over quic+tls: %v", p, got)
+		}
+		if got := UnsupportedReasons(quic(p, tls)); len(got) != 0 {
+			t.Errorf("%s over quic+tls reasons: %v", p, got)
+		}
+	}
+	want := []string{"QUIC transport needs TLS"}
+	for name, sec := range map[string]*Security{
+		"none":    {Kind: SecurityNone},
+		"reality": {Kind: SecurityReality, ServerName: "s", PublicKey: "k"},
+		"missing": nil,
+	} {
+		s := quic(VLESS, sec)
+		if got := SupportedBy(s); len(got) != 0 {
+			t.Errorf("quic + %s runs on %v", name, got)
+		}
+		if got := UnsupportedReasons(s); !reflect.DeepEqual(got, want) {
+			t.Errorf("quic + %s reasons: %v", name, got)
+		}
+	}
+	// A named core is told the same.
+	if got := UnsupportedReasons(quic(VLESS, nil), CoreSingBox); !reflect.DeepEqual(got, want) {
+		t.Errorf("named sing-box: %v", got)
+	}
+	// A link that parsed to a QUIC option no core runs reads as that, not as a TLS problem.
+	opt := &Server{Protocol: VLESS, Security: tls, Transport: &Transport{Kind: TransportUnsupported, Type: "quic+key"}}
+	if got := UnsupportedReasons(opt); !reflect.DeepEqual(got, []string{`transport "quic+key" not supported by any core`}) {
+		t.Errorf("quic+key: %v", got)
+	}
+}
+
+// mKCP: sing-box has no kcp transport and mihomo takes any `network` silently
+// without dialling it, so xray alone carries it.
+func TestKCPTransportSupport(t *testing.T) {
+	for _, p := range []Protocol{VLESS, VMess, Trojan} {
+		s := &Server{Protocol: p, Transport: &Transport{Kind: TransportKCP, Seed: "s1", HeaderType: "srtp"}}
+		if got := SupportedBy(s); !reflect.DeepEqual(got, []Core{CoreXray}) {
+			t.Errorf("%s over kcp: %v", p, got)
+		}
+		if got := UnsupportedReasons(s); len(got) != 0 {
+			t.Errorf("%s over kcp reasons: %v", p, got)
+		}
+	}
+	s, err := ParseURI("vless://d342d11e-d424-4583-b36e-524ab1f0afa4@h.example:443?type=kcp&seed=s1&headerType=wechat-video")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := SupportedBy(s); !reflect.DeepEqual(got, []Core{CoreXray}) {
+		t.Errorf("kcp link: %v", got)
+	}
+	// A header no mask carries is a transport nobody runs.
+	bad, err := ParseURI("vless://d342d11e-d424-4583-b36e-524ab1f0afa4@h.example:443?type=kcp&headerType=http")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := UnsupportedReasons(bad); !reflect.DeepEqual(got, []string{`transport "kcp+http" not supported by any core`}) {
+		t.Errorf("kcp+http: %v", got)
+	}
+}
+
 func TestUnsupportedReasonsNameTheFeature(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -54,8 +131,8 @@ func TestUnsupportedReasonsNameTheFeature(t *testing.T) {
 	}{
 		{
 			"unknown transport",
-			&Server{Protocol: VLESS, Transport: &Transport{Kind: TransportUnsupported, Type: "kcp"}},
-			`transport "kcp" not supported`,
+			&Server{Protocol: VLESS, Transport: &Transport{Kind: TransportUnsupported, Type: "meek"}},
+			`transport "meek" not supported`,
 		},
 		{
 			"tcp http obfuscation",
@@ -145,6 +222,12 @@ func TestSelectCore(t *testing.T) {
 		{"falls back when the preferred core is absent", vless, CoreXray, []Core{CoreMihomo}, CoreMihomo, true},
 		{"nothing installed", vless, "", nil, "", false},
 		{"nothing installed that can drive it", tuic, "", []Core{CoreXray}, "", false},
+		{"ssr only runs on mihomo", &Server{Protocol: SSR}, "", []Core{CoreMihomo}, CoreMihomo, true},
+		{"ssr cannot run on sing-box", &Server{Protocol: SSR}, CoreSingBox, []Core{CoreSingBox}, "", false},
+		{"snell only runs on mihomo", &Server{Protocol: Snell}, "", []Core{CoreMihomo}, CoreMihomo, true},
+		{"mieru only runs on mihomo", &Server{Protocol: Mieru}, "", []Core{CoreMihomo}, CoreMihomo, true},
+		{"mieru cannot run on sing-box", &Server{Protocol: Mieru}, CoreSingBox, []Core{CoreSingBox}, "", false},
+		{"snell cannot run on sing-box", &Server{Protocol: Snell}, CoreSingBox, []Core{CoreSingBox}, "", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -153,6 +236,49 @@ func TestSelectCore(t *testing.T) {
 				t.Errorf("got (%q,%v), want (%q,%v)", got, ok, tc.want, tc.ok)
 			}
 		})
+	}
+}
+
+func TestAmneziaWGCapabilities(t *testing.T) {
+	wg := func(extra *AmneziaWG) *Server {
+		return &Server{Protocol: WireGuard, PrivateKey: "PRIV", PeerPublicKey: "PEER", LocalAddress: []string{"10.0.0.2/32"}, Amnezia: extra}
+	}
+	jc, h2 := 4, "100-200"
+	// Plain WireGuard keeps every core its protocol list allows.
+	if got := SupportedBy(wg(nil)); !reflect.DeepEqual(got, []Core{CoreSingBox, CoreXray, CoreMihomo}) {
+		t.Errorf("plain wireguard: got %v", got)
+	}
+	s := wg(&AmneziaWG{JC: &jc, H2: &h2})
+	if got := SupportedBy(s); !reflect.DeepEqual(got, []Core{CoreMihomo}) {
+		t.Errorf("amnezia: got %v", got)
+	}
+	if got := UnsupportedReasons(s); len(got) != 0 {
+		t.Errorf("amnezia is runnable on mihomo and must not be flagged: %v", got)
+	}
+	// When a core was named and it cannot run AmneziaWG, the reason names it.
+	for _, tc := range []struct {
+		core Core
+		want []string
+	}{
+		{CoreSingBox, []string{"AmneziaWG obfuscation needs mihomo"}},
+		{CoreXray, []string{"AmneziaWG obfuscation needs mihomo"}},
+		{CoreMihomo, nil},
+	} {
+		if got := UnsupportedReasons(s, tc.core); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.core, got, tc.want)
+		}
+	}
+	// Without a named core the other blocker explains the failure.
+	blocked := &Server{Protocol: WireGuard, Amnezia: &AmneziaWG{JC: &jc}, Transport: &Transport{Kind: TransportUnsupported, Type: "kcp"}}
+	if got := UnsupportedReasons(blocked); !reflect.DeepEqual(got, []string{`transport "kcp" not supported by any core`}) {
+		t.Errorf("amnezia + kcp: %v", got)
+	}
+	// A preference for sing-box falls back to mihomo; without mihomo, none.
+	if got, ok := SelectCore(s, CoreSingBox, []Core{CoreSingBox, CoreMihomo}); !ok || got != CoreMihomo {
+		t.Errorf("select with mihomo: got (%q,%v)", got, ok)
+	}
+	if _, ok := SelectCore(s, "auto", []Core{CoreSingBox, CoreXray}); ok {
+		t.Error("select without mihomo succeeded")
 	}
 }
 

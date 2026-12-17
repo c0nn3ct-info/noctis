@@ -20,6 +20,10 @@ var rewriteCorpus = []string{
 	"socks5://user:pw@socks.example:1080#SOCKS",
 	"http://user:pw@proxy.example:8080#HTTP",
 	"vmess://d342d11e-d424-4583-b36e-524ab1f0afa4@vm.example:443?type=ws&scy=auto#VMess",
+	"vless://d342d11e-d424-4583-b36e-524ab1f0afa4@q.example:443?type=quic&security=tls&sni=q.example&alpn=h3#QUIC",
+	"trojan://hunter2@q.example:443?type=quic&sni=q.example#TrojanQUIC",
+	"vless://d342d11e-d424-4583-b36e-524ab1f0afa4@k.example:443?type=kcp&seed=s1&headerType=wechat-video#KCP",
+	"vmess://d342d11e-d424-4583-b36e-524ab1f0afa4@k.example:443?type=mkcp&headerType=dns&host=d.example.com&scy=auto#KCPDNS",
 	"wireguard://cHJpdmF0ZWtleQ@wg.example:51820?publickey=cGVlcmtleQ&address=10.0.0.2%2F32&mtu=1420#WG",
 }
 
@@ -279,6 +283,8 @@ func serverDiff(a, b *Server) string {
 	if a.Transport != nil {
 		if a.Transport.Kind != b.Transport.Kind || a.Transport.Path != b.Transport.Path ||
 			a.Transport.ServiceName != b.Transport.ServiceName || a.Transport.Mode != b.Transport.Mode ||
+			a.Transport.Seed != b.Transport.Seed || a.Transport.HeaderType != b.Transport.HeaderType ||
+			a.Transport.Domain != b.Transport.Domain ||
 			strings.Join(a.Transport.Host, ",") != strings.Join(b.Transport.Host, ",") {
 			return "transport changed"
 		}

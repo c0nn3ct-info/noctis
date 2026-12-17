@@ -25,6 +25,8 @@ func TestDescribeTransport(t *testing.T) {
 			&domain.Transport{Kind: domain.TransportXHTTP, Mode: "packet-up", Extra: map[string]any{"xmux": 1}},
 			"xhttp mode=packet-up +1 extra",
 		},
+		{"kcp says its header and keeps the seed to itself", &domain.Transport{Kind: domain.TransportKCP, Seed: "s3cret", HeaderType: "wechat-video"}, "kcp header=wechat-video"},
+		{"bare kcp", &domain.Transport{Kind: domain.TransportKCP}, "kcp"},
 		{
 			"an unimplemented transport says so",
 			&domain.Transport{Kind: domain.TransportUnsupported, Type: "kcp"},
@@ -90,7 +92,7 @@ func TestSummarize(t *testing.T) {
 
 func TestSummarizeFlagsUnrunnableAndPlaceholders(t *testing.T) {
 	a := &App{}
-	s, err := a.ParseURI("vless://u@h.example:443?type=kcp")
+	s, err := a.ParseURI("vless://u@h.example:443?type=meek")
 	if err != nil {
 		t.Fatal(err)
 	}

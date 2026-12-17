@@ -112,15 +112,27 @@ jobs:
             if [[ "$SB_EXT" == "zip" ]]; then
               unzip -q "$tmp/sb.${SB_EXT}" -d "$tmp"
               cp "$tmp/${name}/sing-box.exe" "$2/sing-box.exe"
+              # NaïveProxy needs the cronet library beside sing-box. The darwin
+              # archives carry none, so a missing file is not an error.
+              if [[ -f "$tmp/${name}/libcronet.dll" ]]; then
+                cp "$tmp/${name}/libcronet.dll" "$2/libcronet.dll"
+              fi
             else
               tar -xzf "$tmp/sb.${SB_EXT}" -C "$tmp"
               cp "$tmp/${name}/sing-box" "$2/sing-box"
               chmod +x "$2/sing-box"
+              if [[ -f "$tmp/${name}/libcronet.so" ]]; then
+                cp "$tmp/${name}/libcronet.so" "$2/libcronet.so"
+              fi
             fi
             rm -rf "$tmp"
           }
           fetch "$SINGBOX_VERSION" dist
           cp dist/sing-box* cli-dist/
+          # The glob matches nothing on darwin, where there is no library.
+          for lib in dist/libcronet.*; do
+            if [[ -f "$lib" ]]; then cp "$lib" cli-dist/; fi
+          done
 
       - name: Stage install scripts
         run: |

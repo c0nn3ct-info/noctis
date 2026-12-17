@@ -63,6 +63,32 @@ func (b *builder) xrayInbounds() []map[string]any {
 	return out
 }
 
+// kcpMasks is mKCP's finalmask.udp list. Measured against an xray v26.1.23
+// server (the last that still took kcpSettings seed and header), the list is
+// always, in this order:
+//
+//	[<header mask, if any>, <mkcp mask>]
+//
+// The header disguise maps through domain.KCPHeaderMasks (none: no mask; dns
+// carries its domain), and the seed becomes mkcp-aes128gcm's password, or
+// mkcp-original when there is none. The mkcp mask is mandatory: no finalmask, a
+// header alone, the reverse order, or a mask that disagrees with the server's
+// seed all start a client that the server then drops as invalid payload.
+func kcpMasks(t *domain.Transport) []map[string]any {
+	masks := make([]map[string]any, 0, 2)
+	if t.HeaderType != "" && t.HeaderType != "none" {
+		header := map[string]any{"type": domain.KCPHeaderMasks[t.HeaderType]}
+		if t.HeaderType == "dns" && t.Domain != "" {
+			header["settings"] = map[string]any{"domain": t.Domain}
+		}
+		masks = append(masks, header)
+	}
+	if t.Seed != "" {
+		return append(masks, map[string]any{"type": "mkcp-aes128gcm", "settings": map[string]any{"password": t.Seed}})
+	}
+	return append(masks, map[string]any{"type": "mkcp-original"})
+}
+
 // xrayStream renders streamSettings: the transport, the TLS layer and, when
 // asked, the interface binding.
 func (b *builder) xrayStream(s *domain.Server) (map[string]any, error) {
@@ -115,6 +141,10 @@ func (b *builder) xrayStream(s *domain.Server) (map[string]any, error) {
 				x["mode"] = t.Mode
 			}
 			ss["network"], ss["xhttpSettings"] = "xhttp", x
+		case domain.TransportKCP:
+			// xray 26.3 takes mKCP's seed and header only as finalmask, and
+			// rejects kcpSettings.seed/header outright.
+			ss["network"], ss["finalmask"] = "kcp", map[string]any{"udp": kcpMasks(t)}
 		default:
 			return nil, fmt.Errorf("%w: transport %q", ErrUnsupported, t.Type)
 		}

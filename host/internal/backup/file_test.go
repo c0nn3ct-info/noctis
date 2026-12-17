@@ -3,6 +3,8 @@ package backup
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -257,6 +259,190 @@ func TestParseExtensionShapes(t *testing.T) {
 	}
 }
 
+// The JSON names of the SSR fields are the extension's, so an SSR server
+// travels through the backup file unchanged in both directions.
+func TestSSRRoundTrip(t *testing.T) {
+	s := srv(t, "ssr://cHJveHkuZXhhbXBsZS5jb206ODM4ODphdXRoX2FlczEyOF9tZDU6YWVzLTI1Ni1jZmI6dGxzMS4yX3RpY2tldF9hdXRoOmNHRnpjdy8_b2Jmc3BhcmFtPVkyUnVMbVY0WVcxd2JHVXVZMjl0JnByb3RvcGFyYW09TVRJek9tRmlZdyZyZW1hcmtzPVZHOXJlVzg")
+	st := store.NewState()
+	st.Servers = append(st.Servers, s)
+	data, err := Export(st, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"protocol": "ssr"`, `"ssrProtocol": "auth_aes128_md5"`, `"protocolParam": "123:abc"`, `"obfsParam": "cdn.example.com"`} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("export lacks %s:\n%s", want, data)
+		}
+	}
+	parsed, err := Parse(data)
+	if err != nil || parsed.Backup == nil || len(parsed.Backup.Servers) != 1 {
+		t.Fatalf("parse: %v %+v", err, parsed)
+	}
+	back := parsed.Backup.Servers[0]
+	if back.Protocol != domain.SSR || back.SSRProtocol != "auth_aes128_md5" || back.SSRProtocolParam != "123:abc" ||
+		back.ObfsParam != "cdn.example.com" || back.Method != "aes-256-cfb" || back.Password != "pass" || back.Fingerprint != s.Fingerprint {
+		t.Errorf("got %+v", back)
+	}
+}
+
+// Snell has no share link: its raw text is one Clash entry as JSON. Its JSON
+// names are the extension's, so it travels through a backup unchanged.
+func TestSnellRoundTrip(t *testing.T) {
+	p := domain.ParsePayload(`{"proxies":[{"name":"Snell","type":"snell","server":"proxy.example.com","port":443,"psk":"SECRETPSK","version":3,"obfs-opts":{"mode":"http","host":"bing.com"}}]}`)
+	if p == nil || len(p.Servers) != 1 {
+		t.Fatalf("parse: %+v", p)
+	}
+	s := p.Servers[0]
+	st := store.NewState()
+	st.Servers = append(st.Servers, s)
+	data, err := Export(st, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"protocol": "snell"`, `"psk": "SECRETPSK"`, `"version": 3`, `"obfs": "http"`, `"obfsHost": "bing.com"`} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("export lacks %s:\n%s", want, data)
+		}
+	}
+	parsed, err := Parse(data)
+	if err != nil || parsed.Backup == nil || len(parsed.Backup.Servers) != 1 {
+		t.Fatalf("parse: %v %+v", err, parsed)
+	}
+	back := parsed.Backup.Servers[0]
+	if back.Protocol != domain.Snell || back.PSK != "SECRETPSK" || back.Version != 3 || back.Obfs != "http" ||
+		back.ObfsHost != "bing.com" || back.Fingerprint != s.Fingerprint {
+		t.Errorf("got %+v", back)
+	}
+}
+
+// A Mieru link crosses to the extension as the same JSON shape (its carrier is
+// `mieruTransport`, since `transport` is the stream-layer object) and reads
+// back with the same fingerprint.
+func TestMieruRoundTrip(t *testing.T) {
+	s, err := domain.ParseURI("mierus://baozi:SECRETPASS@proxy.example.com?handshake-mode=HANDSHAKE_NO_WAIT&multiplexing=MULTIPLEXING_HIGH&port=9998-9999&profile=default&protocol=UDP&traffic-pattern=CCoQAQ%3D%3D#Mieru")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := store.NewState()
+	st.Servers = append(st.Servers, s)
+	data, err := Export(st, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"protocol": "mieru"`, `"user": "baozi"`, `"password": "SECRETPASS"`, `"mieruTransport": "UDP"`,
+		`"portRange": "9998-9999"`, `"multiplexing": "MULTIPLEXING_HIGH"`, `"handshakeMode": "HANDSHAKE_NO_WAIT"`,
+		`"trafficPattern": "CCoQAQ=="`, `"profile": "default"`} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("export lacks %s:\n%s", want, data)
+		}
+	}
+	parsed, err := Parse(data)
+	if err != nil || parsed.Backup == nil || len(parsed.Backup.Servers) != 1 {
+		t.Fatalf("parse: %v %+v", err, parsed)
+	}
+	back := parsed.Backup.Servers[0]
+	if back.Protocol != domain.Mieru || back.User != "baozi" || back.MieruTransport != "UDP" || back.PortRange != "9998-9999" ||
+		back.TrafficPattern != "CCoQAQ==" || back.Fingerprint != s.Fingerprint {
+		t.Errorf("got %+v", back)
+	}
+}
+
+// An AmneziaWG server read from a .conf crosses to the extension as the same
+// JSON shape, amnezia numbers and strings included, and reads back with the
+// same fingerprint.
+func TestAmneziaBackupRoundTrip(t *testing.T) {
+	const conf = `[Interface]
+PrivateKey = PRIV
+Address = 10.0.0.2/32
+MTU = 1420
+Jc = 4
+S1 = 0
+H2 = 100-200
+
+[Peer]
+PublicKey = PEER
+Endpoint = vpn.example.com:51820
+`
+	p := domain.ParsePayload(conf)
+	if p.Format != "wireguard-conf" || len(p.Servers) != 1 {
+		t.Fatalf("parse conf: %+v", p)
+	}
+	s := p.Servers[0]
+	s.Source = domain.SourceSubscription
+	st := store.NewState()
+	st.Servers = append(st.Servers, s)
+	data, err := Export(st, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"amnezia"`, `"jc": 4`, `"s1": 0`, `"h2": "100-200"`} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("export lacks %s:\n%s", want, data)
+		}
+	}
+	parsed, err := Parse(data)
+	if err != nil || parsed.Backup == nil || len(parsed.Backup.Servers) != 1 {
+		t.Fatalf("parse: %v %+v", err, parsed)
+	}
+	back := parsed.Backup.Servers[0]
+	if back.Amnezia == nil || back.Amnezia.JC == nil || *back.Amnezia.JC != 4 || back.Amnezia.S1 == nil || *back.Amnezia.S1 != 0 ||
+		back.Amnezia.H2 == nil || *back.Amnezia.H2 != "100-200" || back.Amnezia.H1 != nil || back.Fingerprint != s.Fingerprint {
+		t.Errorf("got %+v amnezia=%+v", back, back.Amnezia)
+	}
+}
+
+// An OpenVPN server read from a .ovpn crosses to the extension under the keys
+// of its OpenVpnServer, askCredentials included, and reads back unchanged.
+func TestOpenVPNBackupRoundTrip(t *testing.T) {
+	const ovpn = "client\nremote vpn.example.com 443 tcp\ncipher AES-256-GCM\nping 10\ntls-auth ta.key 1\n<auth-user-pass>\nuser\npass\n</auth-user-pass>\n" +
+		"<ca>\n-----BEGIN CERTIFICATE-----\nZHVtbXktY2E=\n-----END CERTIFICATE-----\n</ca>\n"
+	p := domain.ParsePayload(ovpn)
+	if p.Format != "openvpn-conf" || len(p.Servers) != 1 {
+		t.Fatalf("parse ovpn: %+v", p)
+	}
+	s := p.Servers[0]
+	s.Source = domain.SourceManual
+	st := store.NewState()
+	st.Servers = append(st.Servers, s)
+	data, err := Export(st, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"proto": "tcp"`, `"ca": "-----BEGIN CERTIFICATE`, `"cipher": "AES-256-GCM"`, `"ping": 10`, `"username": "user"`,
+		`"password": "pass"`, `"askCredentials": false`, `"unrunnable": [`, `"tls-auth ta.key 1"`} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("export lacks %s:\n%s", want, data)
+		}
+	}
+	parsed, err := Parse(data)
+	if err != nil || parsed.Backup == nil || len(parsed.Backup.Servers) != 1 {
+		t.Fatalf("parse: %v %+v", err, parsed)
+	}
+	back := parsed.Backup.Servers[0]
+	if back.Protocol != domain.OpenVPN || back.Proto != "tcp" || back.Username != "user" || back.Password != "pass" || back.Ping != 10 ||
+		!reflect.DeepEqual(back.Unrunnable, s.Unrunnable) || !reflect.DeepEqual(back.Unsupported, s.Unsupported) || back.Fingerprint != s.Fingerprint {
+		t.Errorf("got %+v", back)
+	}
+}
+
+// `ca` is a required string in the extension's OpenVpnServer, empty for a
+// profile that names its CA as a file.
+func TestOpenVPNBackupKeepsAnEmptyCA(t *testing.T) {
+	p := domain.ParsePayload("client\nremote vpn.example.com 1194\nca ca.crt\n<auth-user-pass>\nuser\npass\n</auth-user-pass>\n")
+	if len(p.Servers) != 1 || p.Servers[0].CA != "" {
+		t.Fatalf("parse: %+v", p)
+	}
+	st := store.NewState()
+	st.Servers = append(st.Servers, p.Servers[0])
+	data, err := Export(st, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"ca": ""`) {
+		t.Errorf("export lacks an empty ca:\n%s", data)
+	}
+}
+
 func TestParseProfileFile(t *testing.T) {
 	parsed, err := Parse([]byte(`{"kind":"noctis-routing-profile","format":1,"name":"  Work ","routing":{"proxyDomains":["a.example"],"sourceSubscriptionId":"s1","mode":"rules"}}`))
 	if err != nil {
@@ -286,5 +472,38 @@ func TestExportEncodeFailure(t *testing.T) {
 	st.Servers = append(st.Servers, s)
 	if _, err := Export(st, at); err == nil {
 		t.Fatal("want an encode failure")
+	}
+}
+
+// A NaïveProxy server crosses to the extension under the keys of its
+// NaiveServer; `quic` is a required boolean there, so a TCP server writes it
+// as false, and the headers read back as the same map.
+func TestNaiveBackupRoundTrip(t *testing.T) {
+	for _, link := range []string{
+		"naive+quic://user:pass@proxy.example.com:8443?extra-headers=X-Custom%3A%20one&sni=front.example.com#Q",
+		"naive+https://user:pass@proxy.example.com:443#T",
+	} {
+		s := domain.ParsePayload(link).Servers[0]
+		s.Source = domain.SourceManual
+		st := store.NewState()
+		st.Servers = append(st.Servers, s)
+		data, err := Export(st, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{`"protocol": "naive"`, `"username": "user"`, `"password": "pass"`, fmt.Sprintf(`"quic": %t`, s.QUIC)} {
+			if !strings.Contains(string(data), want) {
+				t.Errorf("export lacks %s:\n%s", want, data)
+			}
+		}
+		parsed, err := Parse(data)
+		if err != nil || parsed.Backup == nil || len(parsed.Backup.Servers) != 1 {
+			t.Fatalf("parse: %v %+v", err, parsed)
+		}
+		back := parsed.Backup.Servers[0]
+		if back.Protocol != domain.Naive || back.QUIC != s.QUIC || back.Username != "user" || !reflect.DeepEqual(back.ExtraHeaders, s.ExtraHeaders) ||
+			back.Security == nil || back.Security.ServerName != s.Security.ServerName || back.Fingerprint != s.Fingerprint {
+			t.Errorf("got %+v", back)
+		}
 	}
 }

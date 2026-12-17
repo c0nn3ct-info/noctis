@@ -1,0 +1,59 @@
+log-level: debug
+allow-lan: false
+geodata-mode: true
+mode: rule
+interface-name: en0
+external-controller: 127.0.0.1:9090
+secret: s3cret
+listeners:
+    - listen: 127.0.0.1
+      name: mixed-in
+      port: 7890
+      type: mixed
+      udp: true
+proxies:
+    - ca: |-
+        -----BEGIN CERTIFICATE-----
+        ZHVtbXktY2E=
+        -----END CERTIFICATE-----
+      name: proxy-out
+      password: pass
+      port: 1194
+      proto: udp
+      server: vpn.example.com
+      tls-crypt: |-
+        -----BEGIN OpenVPN Static key V1-----
+        00000000000000000000000000000000
+        11111111111111111111111111111111
+        22222222222222222222222222222222
+        33333333333333333333333333333333
+        44444444444444444444444444444444
+        55555555555555555555555555555555
+        66666666666666666666666666666666
+        77777777777777777777777777777777
+        88888888888888888888888888888888
+        99999999999999999999999999999999
+        aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+        cccccccccccccccccccccccccccccccc
+        dddddddddddddddddddddddddddddddd
+        eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+        ffffffffffffffffffffffffffffffff
+        -----END OpenVPN Static key V1-----
+      type: openvpn
+      udp: true
+      username: user
+rules:
+    - DOMAIN-SUFFIX,ads.example,REJECT
+    - GEOSITE,category-ads-all,REJECT
+    - DOMAIN-SUFFIX,proxy.example,proxy-out
+    - DOMAIN-REGEX,^(?:.*\.)?rutracker\..*$,proxy-out
+    - GEOSITE,youtube,proxy-out
+    - GEOSITE,telegram,proxy-out
+    - GEOSITE,win-spy,proxy-out
+    - GEOIP,us,proxy-out
+    - DOMAIN-SUFFIX,intranet.local,DIRECT
+    - GEOSITE,private,DIRECT
+    - GEOIP,ru,DIRECT
+    - GEOIP,private,DIRECT
+    - MATCH,DIRECT

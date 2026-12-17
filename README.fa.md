@@ -44,9 +44,9 @@ Noctis یک کلاینت پراکسی رایگان برای VLESS، VMess، Troj
 
 ## 🔌 پروتکل‌های پراکسی پشتیبانی‌شده
 
-`VLESS` · `VLESS Reality` · `VMess` · `Trojan` · `Shadowsocks` · `Hysteria/2` · `TUIC` · `WireGuard` · `AnyTLS` · `ShadowTLS`
+`VLESS` · `VLESS Reality` · `VMess` · `Trojan` · `Shadowsocks` · `Hysteria/2` · `TUIC` · `WireGuard` · `AnyTLS` · `ShadowTLS` · `ShadowsocksR` · `AmneziaWG` · `Snell` · `Mieru` · `NaïveProxy` · `OpenVPN` · `SSH`
 
-Noctis از VLESS (از جمله VLESS Reality)، VMess، Trojan، Shadowsocks، Hysteria2، TUIC، WireGuard، AnyTLS و ShadowTLS پشتیبانی می‌کند. پیکربندی‌های V2Ray، Xray و پنل‌های 3X-UI بدون تبدیل دستی کار می‌کنند: پیوند اتصال یا اشتراک را بچسبانید تا افزونه آن را به پیکربندی موتور مناسب ترجمه کند. TLS، Reality و جریان XTLS vision را هر موتوری می‌پذیرد؛ xhttp تنها از آنِ xray-core است.
+Noctis از VLESS (از جمله VLESS Reality)، VMess، Trojan، Shadowsocks، ShadowsocksR، Hysteria2، TUIC، WireGuard، AmneziaWG، AnyTLS، ShadowTLS، Snell، Mieru، NaïveProxy، SSH و OpenVPN (فایل‌های .ovpn) پشتیبانی می‌کند. پیکربندی‌های V2Ray، Xray و پنل‌های 3X-UI بدون تبدیل دستی کار می‌کنند: پیوند اتصال یا اشتراک را بچسبانید تا افزونه آن را به پیکربندی موتور مناسب ترجمه کند. TLS، Reality و جریان XTLS vision را هر موتوری می‌پذیرد؛ xhttp تنها از آنِ xray-core است.
 
 ## 🧩 چگونه کار می‌کند
 
@@ -159,7 +159,7 @@ VLESS یک پروتکل پراکسی سبک از خانواده V2Ray/Xray اس�
 بله. Noctis پارامترهای Reality (Server Name، Fingerprint، SNI، Dest، کلید عمومی، short ID) را بدون تغییر به مؤلفه محلی می‌فرستد و سرور را روی موتوری که از آن پشتیبانی می‌کند اجرا می‌کند — xray جریان کامل XTLS-vision را فراهم می‌کند. یک share-link به شکل `vless://...flow=xtls-rprx-vision&security=reality` را بچسبانید و افزونه همه فیلدها را وارد می‌کند.
 
 **Noctis از کدام پروتکل‌های پراکسی پشتیبانی می‌کند؟**
-VLESS، VMess، Trojan، Shadowsocks، Hysteria/2، TUIC، WireGuard، AnyTLS، ShadowTLS، SOCKS و HTTP — روی tcp، ws، grpc، httpupgrade، http یا xhttp، همراه TLS، Reality یا جریان XTLS vision. پیوندهای اشتراک‌گذاری V2Ray و Xray همان‌طور که هستند کار می‌کنند.
+VLESS، VMess، Trojan، Shadowsocks، ShadowsocksR، Hysteria/2، TUIC، WireGuard، AmneziaWG، AnyTLS، ShadowTLS، Snell، Mieru، NaïveProxy، OpenVPN، SSH، SOCKS و HTTP — روی tcp، ws، grpc، httpupgrade، http، xhttp، mKCP یا QUIC، همراه TLS، Reality یا جریان XTLS vision. پیوندهای اشتراک‌گذاری V2Ray و Xray همان‌طور که هستند کار می‌کنند.
 
 **آیا استفاده از یک افزونه پراکسی Chrome امن است؟**
 امن‌تر از بیشترشان. Noctis هیچ چیزی به سازنده‌اش نمی‌فرستد — نه تحلیل، نه تله‌متری، نه پیکربندی از راه دور. کانفیگ‌های سرور در حافظه مرورگر باقی می‌مانند. مؤلفه محلی بدون دسترسی مدیر اجرا می‌شود. فهرست کامل مجوزها و دلیل هر کدام در [سیاست حریم خصوصی](./site/PRIVACY.md) است.

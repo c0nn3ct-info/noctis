@@ -207,7 +207,7 @@ func TestUpJSONAndStatusWhileRunning(t *testing.T) {
 func TestUpFailures(t *testing.T) {
 	sandbox(t)
 	installFakeCores(t, "xray")
-	exec(t, "add", trojanLink, "hysteria2://pw@hy.example:443#HY", "vless://d342d11e-d424-4583-b36e-524ab1f0afa4@h.example:443?type=kcp#KCP")
+	exec(t, "add", trojanLink, "hysteria2://pw@hy.example:443#HY", "vless://d342d11e-d424-4583-b36e-524ab1f0afa4@h.example:443?type=meek#KCP")
 	// Nothing selected, nothing named.
 	if _, errw, code := exec(t, "up"); code != exitError || !strings.Contains(errw, "noctis use") {
 		t.Errorf("no server: exit %d, stderr %q", code, errw)
@@ -219,7 +219,7 @@ func TestUpFailures(t *testing.T) {
 	if _, errw, code := exec(t, "up", "HY"); code != exitUnsupported || !strings.Contains(errw, "no installed core") {
 		t.Errorf("no installed core: exit %d, stderr %q", code, errw)
 	}
-	if _, errw, code := exec(t, "up", "KCP"); code != exitUnsupported || !strings.Contains(errw, "kcp") {
+	if _, errw, code := exec(t, "up", "KCP"); code != exitUnsupported || !strings.Contains(errw, "meek") {
 		t.Errorf("unsupported: exit %d, stderr %q", code, errw)
 	}
 	if _, errw, code := exec(t, "up", "--core", "sing-box", "Frankfurt"); code != exitUnsupported || !strings.Contains(errw, "no installed core") {

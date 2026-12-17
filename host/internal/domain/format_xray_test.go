@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -138,11 +139,145 @@ func TestXrayWSTLS(t *testing.T) {
 }
 
 func TestXrayUnknownTransportIsFlagged(t *testing.T) {
-	doc := xrayDoc(t, xrayConfig("KCP", "h.example.com"))
-	doc["outbounds"].([]any)[0].(map[string]any)["streamSettings"] = map[string]any{"network": "kcp", "security": "none"}
+	doc := xrayDoc(t, xrayConfig("Meek", "h.example.com"))
+	doc["outbounds"].([]any)[0].(map[string]any)["streamSettings"] = map[string]any{"network": "meek", "security": "none"}
 	s := parseXrayJSON(`[` + mustJSON(t, doc) + `]`).Servers[0]
-	if s.Transport.Kind != TransportUnsupported || s.Transport.Type != "kcp" {
+	if s.Transport.Kind != TransportUnsupported || s.Transport.Type != "meek" {
 		t.Errorf("transport = %+v", s.Transport)
+	}
+}
+
+// kcpStream parses an xray config whose proxy outbound has the given stream
+// settings and returns the transport read from them.
+func kcpStream(t *testing.T, ss map[string]any) *Transport {
+	t.Helper()
+	doc := xrayDoc(t, xrayConfig("KCP", "h.example.com"))
+	ss["security"] = "none"
+	doc["outbounds"].([]any)[0].(map[string]any)["streamSettings"] = ss
+	return parseXrayJSON(`[` + mustJSON(t, doc) + `]`).Servers[0].Transport
+}
+
+func TestXrayKCPKcpSettings(t *testing.T) {
+	cases := []struct {
+		name string
+		ss   map[string]any
+		want Transport
+	}{
+		{"bare kcp", map[string]any{"network": "kcp"}, Transport{Kind: TransportKCP}},
+		{"mkcp with seed and header", map[string]any{"network": "mkcp", "kcpSettings": map[string]any{"seed": "s1", "header": map[string]any{"type": "wechat-video"}}},
+			Transport{Kind: TransportKCP, Seed: "s1", HeaderType: "wechat-video"}},
+		{"header none", map[string]any{"network": "kcp", "kcpSettings": map[string]any{"header": map[string]any{"type": "none"}}}, Transport{Kind: TransportKCP}},
+		{"dns header with a domain", map[string]any{"network": "kcp", "kcpSettings": map[string]any{"header": map[string]any{"type": "dns", "domain": "d.example.com"}}},
+			Transport{Kind: TransportKCP, HeaderType: "dns", Domain: "d.example.com"}},
+		{"header outside the list", map[string]any{"network": "kcp", "kcpSettings": map[string]any{"header": map[string]any{"type": "http"}}},
+			Transport{Kind: TransportUnsupported, Type: "kcp+http"}},
+	}
+	for _, tc := range cases {
+		if got := kcpStream(t, tc.ss); !reflect.DeepEqual(*got, tc.want) {
+			t.Errorf("%s: got %+v, want %+v", tc.name, *got, tc.want)
+		}
+	}
+}
+
+func TestXrayKCPFinalmask(t *testing.T) {
+	mask := func(typ string, settings ...map[string]any) map[string]any {
+		m := map[string]any{"type": typ}
+		if len(settings) > 0 {
+			m["settings"] = settings[0]
+		}
+		return m
+	}
+	fm := func(udp ...any) map[string]any {
+		return map[string]any{"network": "kcp", "finalmask": map[string]any{"udp": udp}}
+	}
+	pw := func(p any) map[string]any { return map[string]any{"password": p} }
+	cases := []struct {
+		name string
+		ss   map[string]any
+		want Transport
+	}{
+		{"original", fm(mask("mkcp-original")), Transport{Kind: TransportKCP}},
+		{"aes", fm(mask("mkcp-aes128gcm", pw("s1"))), Transport{Kind: TransportKCP, Seed: "s1"}},
+		{"wechat then aes", fm(mask("header-wechat"), mask("mkcp-aes128gcm", pw("s1"))), Transport{Kind: TransportKCP, Seed: "s1", HeaderType: "wechat-video"}},
+		{"srtp", fm(mask("header-srtp"), mask("mkcp-original")), Transport{Kind: TransportKCP, HeaderType: "srtp"}},
+		{"utp", fm(mask("header-utp"), mask("mkcp-original")), Transport{Kind: TransportKCP, HeaderType: "utp"}},
+		{"dtls", fm(mask("header-dtls"), mask("mkcp-original")), Transport{Kind: TransportKCP, HeaderType: "dtls"}},
+		{"wireguard", fm(mask("header-wireguard"), mask("mkcp-original")), Transport{Kind: TransportKCP, HeaderType: "wireguard"}},
+		{"dns with a domain", fm(mask("header-dns", map[string]any{"domain": "d.example.com"}), mask("mkcp-original")),
+			Transport{Kind: TransportKCP, HeaderType: "dns", Domain: "d.example.com"}},
+		{"dns without one", fm(mask("header-dns"), mask("mkcp-original")), Transport{Kind: TransportKCP, HeaderType: "dns"}},
+		{"finalmask wins over kcpSettings", map[string]any{"network": "kcp", "finalmask": map[string]any{"udp": []any{mask("mkcp-original")}},
+			"kcpSettings": map[string]any{"seed": "stale", "header": map[string]any{"type": "srtp"}}}, Transport{Kind: TransportKCP}},
+	}
+	for _, tc := range cases {
+		if got := kcpStream(t, tc.ss); !reflect.DeepEqual(*got, tc.want) {
+			t.Errorf("%s: got %+v, want %+v", tc.name, *got, tc.want)
+		}
+	}
+}
+
+// A mask list the table cannot express stays listed as unsupported rather than
+// being dialled as a different tunnel.
+func TestXrayKCPFinalmaskTheTableCannotExpress(t *testing.T) {
+	mask := func(typ string, settings ...map[string]any) map[string]any {
+		m := map[string]any{"type": typ}
+		if len(settings) > 0 {
+			m["settings"] = settings[0]
+		}
+		return m
+	}
+	fm := func(udp ...any) map[string]any {
+		return map[string]any{"network": "kcp", "finalmask": map[string]any{"udp": udp}}
+	}
+	cases := map[string]map[string]any{
+		"header-custom":                fm(mask("header-custom"), mask("mkcp-original")),
+		"two headers":                  fm(mask("header-srtp"), mask("header-utp"), mask("mkcp-original")),
+		"a header alone":               fm(mask("header-srtp")),
+		"an empty list":                fm(),
+		"an empty finalmask":           {"network": "kcp", "finalmask": map[string]any{}},
+		"tcp masks only":               {"network": "kcp", "finalmask": map[string]any{"tcp": []any{}}},
+		"the mkcp mask first":          fm(mask("mkcp-original"), mask("header-srtp")),
+		"two mkcp masks":               fm(mask("mkcp-original"), mask("mkcp-original")),
+		"aes without settings":         fm(mask("mkcp-aes128gcm")),
+		"aes with an empty password":   fm(mask("mkcp-aes128gcm", map[string]any{"password": ""})),
+		"aes with a numeric password":  fm(mask("header-srtp"), mask("mkcp-aes128gcm", map[string]any{"password": 3})),
+		"a mask that is not an object": fm("nonsense"),
+		"a null head":                  fm(nil, mask("mkcp-original")),
+	}
+	for name, ss := range cases {
+		got := kcpStream(t, ss)
+		if got.Kind != TransportUnsupported || got.Type != "kcp+finalmask" {
+			t.Errorf("%s: got %+v", name, *got)
+		}
+	}
+}
+
+func TestXrayQUICStreamSettings(t *testing.T) {
+	quic := func(settings map[string]any) *Transport {
+		doc := xrayDoc(t, xrayConfig("QUIC", "h.example.com"))
+		ss := map[string]any{"network": "quic", "security": "tls"}
+		if settings != nil {
+			ss["quicSettings"] = settings
+		}
+		doc["outbounds"].([]any)[0].(map[string]any)["streamSettings"] = ss
+		return parseXrayJSON(`[` + mustJSON(t, doc) + `]`).Servers[0].Transport
+	}
+	for name, got := range map[string]*Transport{
+		"absent":   quic(nil),
+		"defaults": quic(map[string]any{"security": "none", "key": "", "header": map[string]any{"type": "none"}}),
+	} {
+		if got.Kind != TransportQUIC {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	for want, settings := range map[string]map[string]any{
+		"quic+security": {"security": "aes-128-gcm", "key": "k"},
+		"quic+key":      {"key": "k"},
+		"quic+header":   {"header": map[string]any{"type": "srtp"}},
+	} {
+		if got := quic(settings); got.Kind != TransportUnsupported || got.Type != want {
+			t.Errorf("%s: %+v", want, got)
+		}
 	}
 }
 

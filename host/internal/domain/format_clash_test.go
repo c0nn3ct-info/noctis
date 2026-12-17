@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -29,11 +31,11 @@ func TestClashDocumentShape(t *testing.T) {
 	}
 	// Broken entries are reported by position; non-object ones silently.
 	p = parseClashYAML(mustJSON(t, map[string]any{"proxies": []any{42, map[string]any{"type": "vless", "server": "h", "port": 1},
-		map[string]any{"server": "h", "port": 1}, map[string]any{"type": "snell", "server": "h", "port": 1}, clashTrojan("ok")}}))
+		map[string]any{"server": "h", "port": 1}, map[string]any{"type": "juicity", "server": "h", "port": 1}, clashTrojan("ok")}}))
 	if p == nil || len(p.Servers) != 1 || len(p.Skipped) != 3 {
 		t.Fatalf("got %+v", p)
 	}
-	if !strings.Contains(p.Skipped[0], "proxy 2: vless without a uuid") || !strings.Contains(p.Skipped[1], "proxy 3: missing type") || !strings.Contains(p.Skipped[2], `proxy 4: type "snell" is not supported`) {
+	if !strings.Contains(p.Skipped[0], "proxy 2: vless without a uuid") || !strings.Contains(p.Skipped[1], "proxy 3: missing type") || !strings.Contains(p.Skipped[2], `proxy 4: type "juicity" is not supported`) {
 		t.Errorf("skipped = %v", p.Skipped)
 	}
 }
@@ -148,8 +150,15 @@ func TestClashTransports(t *testing.T) {
 	if got := tr(map[string]any{"network": "h2"}); got.Host != nil {
 		t.Errorf("bare h2: %+v", got)
 	}
+	// mihomo has no v2ray QUIC transport, so a Clash `network: quic` stays flagged
+	// rather than being read as the one sing-box dials.
 	if got := tr(map[string]any{"network": "quic"}); got.Kind != TransportUnsupported || got.Type != "quic" {
 		t.Errorf("quic: %+v", got)
+	}
+	// mihomo takes any `network` without dialling it, so a Clash `network: kcp`
+	// stays flagged rather than being read as the mKCP xray dials.
+	if got := tr(map[string]any{"network": "kcp"}); got.Kind != TransportUnsupported || got.Type != "kcp" {
+		t.Errorf("kcp: %+v", got)
 	}
 }
 
@@ -189,6 +198,134 @@ func TestClashShadowsocks(t *testing.T) {
 	}
 }
 
+func TestClashSSR(t *testing.T) {
+	s := clashOne(t, map[string]any{"type": "ssr", "name": "Tokyo", "server": "h", "port": 8388,
+		"cipher": "aes-256-cfb", "password": "pw", "obfs": "tls1.2_ticket_auth", "protocol": "auth_aes128_md5",
+		"obfs-param": "cdn.example.com", "protocol-param": "123:abc"})
+	if s == nil {
+		t.Fatal("ssr entry dropped")
+	}
+	if s.Protocol != SSR || s.Name != "Tokyo" || s.Host != "h" || s.Port != 8388 ||
+		s.Method != "aes-256-cfb" || s.Password != "pw" || s.Obfs != "tls1.2_ticket_auth" ||
+		s.SSRProtocol != "auth_aes128_md5" || s.ObfsParam != "cdn.example.com" || s.SSRProtocolParam != "123:abc" {
+		t.Errorf("got %+v", s)
+	}
+	minimal := clashOne(t, map[string]any{"type": "ssr", "server": "h", "port": 1, "cipher": "aes-256-cfb", "password": "pw"})
+	if minimal == nil || minimal.Obfs != "plain" || minimal.SSRProtocol != "origin" ||
+		minimal.ObfsParam != "" || minimal.SSRProtocolParam != "" {
+		t.Errorf("defaults: %+v", minimal)
+	}
+	if clashOne(t, map[string]any{"type": "ssr", "server": "h", "port": 1, "cipher": "aes-256-cfb"}) != nil ||
+		clashOne(t, map[string]any{"type": "ssr", "server": "h", "port": 1, "password": "pw"}) != nil {
+		t.Error("incomplete ssr accepted")
+	}
+	p := parseClashYAML(mustJSON(t, map[string]any{"proxies": []any{
+		map[string]any{"name": "bad", "type": "ssr", "server": "h", "port": 1, "cipher": "aes-256-cfb"},
+		map[string]any{"name": "ok", "type": "vless", "server": "h.example", "port": 443, "uuid": "u"},
+	}}))
+	if p == nil || len(p.Servers) != 1 || p.Servers[0].Name != "ok" || len(p.Skipped) != 1 ||
+		!strings.Contains(p.Skipped[0], "ssr without a cipher or password") {
+		t.Errorf("broken ssr entry: %+v", p)
+	}
+}
+
+func TestClashMieru(t *testing.T) {
+	s := clashOne(t, map[string]any{"type": "mieru", "name": "Mieru", "server": "proxy.example.com", "port": 2999,
+		"transport": "TCP", "username": "u", "password": "p", "multiplexing": "MULTIPLEXING_LOW",
+		"handshake-mode": "HANDSHAKE_NO_WAIT", "traffic-pattern": "CCoQAQ=="})
+	if s == nil {
+		t.Fatal("mieru entry dropped")
+	}
+	if s.Protocol != Mieru || s.Name != "Mieru" || s.Host != "proxy.example.com" || s.Port != 2999 ||
+		s.User != "u" || s.Password != "p" || s.MieruTransport != "TCP" || s.PortRange != "" ||
+		s.Multiplexing != "MULTIPLEXING_LOW" || s.HandshakeMode != "HANDSHAKE_NO_WAIT" || s.TrafficPattern != "CCoQAQ==" {
+		t.Errorf("got %+v", s)
+	}
+	// Only the range: its first port stands in for `port`.
+	ranged := clashOne(t, map[string]any{"type": "mieru", "server": "h", "port-range": "2090-2099",
+		"transport": "udp", "username": "u", "password": "p"})
+	if ranged == nil || ranged.Port != 2090 || ranged.PortRange != "2090-2099" || ranged.MieruTransport != "UDP" {
+		t.Errorf("port-range only: %+v", ranged)
+	}
+	both := clashOne(t, map[string]any{"type": "mieru", "server": "h", "port": 2095, "port-range": " 2090-2099 ",
+		"transport": "UDP", "username": "u", "password": "p"})
+	if both == nil || both.Port != 2095 || both.PortRange != "2090-2099" {
+		t.Errorf("port and port-range: %+v", both)
+	}
+	junk := clashOne(t, map[string]any{"type": "mieru", "server": "h", "port": 2999, "port-range": "abc",
+		"transport": "TCP", "username": "u", "password": "p"})
+	if junk == nil || junk.Port != 2999 || junk.PortRange != "" {
+		t.Errorf("junk range: %+v", junk)
+	}
+	for _, rng := range []any{"2099-2090", "0-5", "1-70000", "2999", 5, ""} {
+		if clashOne(t, map[string]any{"type": "mieru", "server": "h", "port-range": rng,
+			"transport": "TCP", "username": "u", "password": "p"}) != nil {
+			t.Errorf("port-range %v alone should drop the entry", rng)
+		}
+	}
+	valid := map[string]any{"type": "mieru", "server": "h", "port": 1, "transport": "TCP", "username": "u", "password": "p"}
+	for _, drop := range []string{"username", "password", "transport"} {
+		entry := map[string]any{}
+		for k, v := range valid {
+			if k != drop {
+				entry[k] = v
+			}
+		}
+		if clashOne(t, entry) != nil {
+			t.Errorf("mieru without %s should be dropped", drop)
+		}
+	}
+	if clashOne(t, map[string]any{"type": "mieru", "server": "h", "port": 1, "transport": "KCP", "username": "u", "password": "p"}) != nil {
+		t.Error("mieru with an unknown transport should be dropped")
+	}
+	p := parseClashYAML(mustJSON(t, map[string]any{"proxies": []any{
+		map[string]any{"name": "bad", "type": "mieru", "server": "h", "port": 1, "transport": "TCP", "username": "u"},
+		map[string]any{"name": "ok", "type": "vless", "server": "h.example", "port": 443, "uuid": "u"},
+	}}))
+	if p == nil || len(p.Servers) != 1 || p.Servers[0].Name != "ok" || len(p.Skipped) != 1 ||
+		!strings.Contains(p.Skipped[0], "mieru without a username") {
+		t.Errorf("broken mieru entry: %+v", p)
+	}
+}
+
+func TestClashSnell(t *testing.T) {
+	s := clashOne(t, map[string]any{"type": "snell", "name": "Snell", "server": "proxy.example.com", "port": 443,
+		"psk": "s3cret", "version": 3, "obfs-opts": map[string]any{"mode": "http", "host": "bing.com"}})
+	if s == nil {
+		t.Fatal("snell entry dropped")
+	}
+	if s.Protocol != Snell || s.Name != "Snell" || s.Host != "proxy.example.com" || s.Port != 443 ||
+		s.PSK != "s3cret" || s.Version != 3 || s.Obfs != "http" || s.ObfsHost != "bing.com" {
+		t.Errorf("got %+v", s)
+	}
+	minimal := clashOne(t, map[string]any{"type": "snell", "server": "h", "port": 443, "psk": "k"})
+	if minimal == nil || minimal.PSK != "k" || minimal.Version != 0 || minimal.Obfs != "" || minimal.ObfsHost != "" {
+		t.Errorf("minimal: %+v", minimal)
+	}
+	tlsObfs := clashOne(t, map[string]any{"type": "snell", "server": "h", "port": 443, "psk": "k",
+		"obfs-opts": map[string]any{"mode": "tls"}})
+	if tlsObfs == nil || tlsObfs.Obfs != "tls" || tlsObfs.ObfsHost != "" {
+		t.Errorf("tls obfs: %+v", tlsObfs)
+	}
+	for _, opts := range []any{"http", []any{"http"}, map[string]any{"mode": "bogus", "host": "bing.com"}} {
+		ignored := clashOne(t, map[string]any{"type": "snell", "server": "h", "port": 443, "psk": "k", "obfs-opts": opts})
+		if ignored == nil || ignored.Obfs != "" || ignored.ObfsHost != "" {
+			t.Errorf("obfs-opts %v: %+v", opts, ignored)
+		}
+	}
+	if clashOne(t, map[string]any{"type": "snell", "server": "h", "port": 443, "version": 3}) != nil {
+		t.Error("snell without a psk accepted")
+	}
+	p := parseClashYAML(mustJSON(t, map[string]any{"proxies": []any{
+		map[string]any{"name": "bad", "type": "snell", "server": "h", "port": 443, "version": 3},
+		map[string]any{"name": "ok", "type": "vless", "server": "h.example", "port": 443, "uuid": "u"},
+	}}))
+	if p == nil || len(p.Servers) != 1 || p.Servers[0].Name != "ok" || len(p.Skipped) != 1 ||
+		!strings.Contains(p.Skipped[0], "snell without a psk") {
+		t.Errorf("broken snell entry: %+v", p)
+	}
+}
+
 func TestClashHysteria2TUIC(t *testing.T) {
 	s := clashOne(t, map[string]any{"type": "hysteria2", "server": "h", "port": 443, "password": "pw", "obfs": "salamander", "obfs-password": "ob", "up": 100, "down": "200", "sni": "s.example"})
 	if s.Protocol != Hysteria2 || s.Obfs != "salamander" || s.ObfsPassword != "ob" || s.UpMbps != 100 || s.DownMbps != 200 || s.Security.ServerName != "s.example" {
@@ -215,6 +352,82 @@ func TestClashHysteria2TUIC(t *testing.T) {
 	if clashOne(t, map[string]any{"type": "tuic", "server": "h", "port": 1, "password": "p"}) != nil ||
 		clashOne(t, map[string]any{"type": "tuic", "server": "h", "port": 1, "uuid": "u"}) != nil {
 		t.Error("incomplete tuic accepted")
+	}
+}
+
+func TestClashHysteriaV1(t *testing.T) {
+	s := clashOne(t, map[string]any{"type": "hysteria", "server": "h.example.com", "port": 443, "auth-str": "s3cret", "obfs": "xplus", "up": "30 Mbps", "down": "1 Gbps", "sni": "h.example.com"})
+	if s == nil {
+		t.Fatal("hysteria entry dropped")
+	}
+	if s.Protocol != Hysteria || s.AuthPayload != "s3cret" || s.Obfs != "xplus" || s.UpMbps != 30 || s.DownMbps != 1000 {
+		t.Errorf("got %+v", s)
+	}
+	if s.Security == nil || s.Security.Kind != SecurityTLS || s.Security.ServerName != "h.example.com" {
+		t.Errorf("security = %+v", s.Security)
+	}
+	if len(s.Unsupported) != 0 {
+		t.Errorf("unsupported = %v", s.Unsupported)
+	}
+	// auth_str is the fallback spelling; TLS is implied even without sni.
+	plain := clashOne(t, map[string]any{"type": "hysteria", "server": "h.example.com", "port": 443, "auth_str": "s3cret", "skip-cert-verify": true, "protocol": "udp"})
+	if plain == nil || plain.AuthPayload != "s3cret" || plain.Security == nil || plain.Security.Kind != SecurityTLS || !plain.Security.AllowInsecure || len(plain.Unsupported) != 0 {
+		t.Errorf("auth_str: %+v", plain)
+	}
+	// Through ParsePayload, so the reason is the one that survives Identify.
+	body := mustJSON(t, map[string]any{"proxies": []any{map[string]any{"type": "hysteria", "server": "h.example.com", "port": 443, "auth-str": "s3cret", "protocol": "wechat-video"}}})
+	p := ParsePayload(body)
+	if len(p.Servers) != 1 {
+		t.Fatalf("wechat-video: %+v", p)
+	}
+	over := p.Servers[0]
+	if len(over.Unsupported) != 1 || over.Unsupported[0] != `transport "wechat-video" not supported by any core` || len(SupportedBy(over)) != 0 {
+		t.Errorf("wechat-video: %+v", over)
+	}
+}
+
+func TestClashSSH(t *testing.T) {
+	s := clashOne(t, map[string]any{"type": "ssh", "server": "s.example.com", "port": 22, "username": "root", "password": "pw"})
+	if s == nil || s.Protocol != SSH || s.User != "root" || s.Password != "pw" || s.PrivateKey != "" {
+		t.Errorf("got %+v", s)
+	}
+	keyed := clashOne(t, map[string]any{"type": "ssh", "server": "s.example.com", "port": 22, "username": "root", "private-key": "KEY"})
+	if keyed == nil || keyed.Protocol != SSH || keyed.User != "root" || keyed.PrivateKey != "KEY" || keyed.Password != "" {
+		t.Errorf("keyed: %+v", keyed)
+	}
+	p := parseClashYAML(mustJSON(t, map[string]any{"proxies": []any{
+		map[string]any{"type": "ssh", "server": "s.example.com", "port": 22, "password": "pw"},
+		map[string]any{"type": "trojan", "server": "t.example.com", "port": 443, "password": "pw"},
+	}}))
+	if p == nil || len(p.Servers) != 1 || len(p.Skipped) != 1 || !strings.Contains(p.Skipped[0], "ssh without a username") {
+		t.Errorf("missing username: %+v", p)
+	}
+}
+
+func TestClashHysteria2Units(t *testing.T) {
+	s := clashOne(t, map[string]any{"type": "hysteria2", "server": "h.example.com", "port": 443, "password": "pw", "up": "30 Mbps", "down": "1 Gbps"})
+	if s == nil || s.UpMbps != 30 || s.DownMbps != 1000 {
+		t.Errorf("units: %+v", s)
+	}
+	bad := clashOne(t, map[string]any{"type": "hysteria2", "server": "h.example.com", "port": 443, "password": "pw", "up": "fast", "down": "100 Kbps"})
+	if bad == nil || bad.UpMbps != 0 || bad.DownMbps != 0 {
+		t.Errorf("garbage: %+v", bad)
+	}
+}
+
+func TestClashMbps(t *testing.T) {
+	cases := []struct {
+		in   any
+		want int
+	}{
+		{100, 100}, {12.6, 13}, {0.2, 0}, {-5, 0}, {0, 0},
+		{"30 Mbps", 30}, {"1 Gbps", 1000}, {"1 gbps", 1000}, {" 2.5 Gbps ", 2500}, {"2.5g", 0}, {"80", 80},
+		{"fast", 0}, {"100 Kbps", 0}, {"", 0}, {nil, 0}, {true, 0},
+	}
+	for _, c := range cases {
+		if got := clashMbps(c.in); got != c.want {
+			t.Errorf("clashMbps(%#v) = %d, want %d", c.in, got, c.want)
+		}
 	}
 }
 
@@ -250,6 +463,43 @@ func TestClashWireGuardSOCKSHTTP(t *testing.T) {
 	if clashOne(t, map[string]any{"type": "https", "server": "h", "port": 8443}).Security.Kind != SecurityTLS ||
 		clashOne(t, map[string]any{"type": "http", "server": "h", "port": 8080, "tls": true}).Security.Kind != SecurityTLS {
 		t.Error("https / tls:true should mean TLS")
+	}
+}
+
+func TestClashWireGuardAmnezia(t *testing.T) {
+	base := map[string]any{"type": "wireguard", "server": "h", "port": 51820, "private-key": "PRIV", "public-key": "PEER", "ip": "10.0.0.2"}
+	s := clashOne(t, merge(base, map[string]any{"amnezia-wg-option": map[string]any{
+		"jc": 4, "jmin": 40, "jmax": 70, "s1": 0, "s2": 1.5, "s3": -1, "h1": 1, "h2": "100-200",
+		"h3": "", "i1": "<b 0xdeadbeef>", "j1": true, "itime": "30",
+	}}))
+	if s == nil || s.Amnezia == nil {
+		t.Fatalf("no amnezia: %+v", s)
+	}
+	data, _ := json.Marshal(s.Amnezia)
+	var got map[string]any
+	_ = json.Unmarshal(data, &got)
+	want := map[string]any{
+		"jc": float64(4), "jmin": float64(40), "jmax": float64(70), "s1": float64(0),
+		"h1": "1", "h2": "100-200", "i1": "<b 0xdeadbeef>", "itime": float64(30),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("amnezia = %v, want %v", got, want)
+	}
+	// Keys are matched case-insensitively.
+	upper := clashOne(t, merge(base, map[string]any{"amnezia-wg-option": map[string]any{"JC": 4, "H2": "100-200"}}))
+	if upper == nil || upper.Amnezia == nil || *upper.Amnezia.JC != 4 || *upper.Amnezia.H2 != "100-200" {
+		t.Errorf("upper-case keys: %+v", upper)
+	}
+	// Unknown-only or non-object options leave a plain WireGuard server.
+	for _, opt := range []any{
+		map[string]any{"unknown": 1},
+		[]any{map[string]any{"jc": 4}},
+		"jc=4",
+	} {
+		plain := clashOne(t, merge(base, map[string]any{"amnezia-wg-option": opt}))
+		if plain == nil || plain.Amnezia != nil {
+			t.Errorf("option %#v produced amnezia: %+v", opt, plain)
+		}
 	}
 }
 

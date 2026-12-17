@@ -177,6 +177,49 @@ func (b *builder) mihomoProxy(s *domain.Server) (map[string]any, error) {
 				p["plugin-opts"] = s.PluginOpts
 			}
 		}
+	case domain.SSR:
+		p["type"], p["cipher"], p["password"] = "ssr", s.Method, s.Password
+		p["obfs"], p["protocol"] = s.Obfs, s.SSRProtocol
+		if s.ObfsParam != "" {
+			p["obfs-param"] = s.ObfsParam
+		}
+		if s.SSRProtocolParam != "" {
+			p["protocol-param"] = s.SSRProtocolParam
+		}
+	case domain.Snell:
+		p["psk"] = s.PSK
+		if s.Version != 0 {
+			p["version"] = s.Version
+		}
+		// mihomo rejects `udp: true` on Snell v1/v2 ("snell version N not
+		// support UDP") and treats a missing version as v1, so only v3+ keeps
+		// the flag.
+		if s.Version <= 2 {
+			delete(p, "udp")
+		}
+		if s.Obfs != "" {
+			opts := map[string]any{"mode": s.Obfs}
+			if s.ObfsHost != "" {
+				opts["host"] = s.ObfsHost
+			}
+			p["obfs-opts"] = opts
+		}
+	case domain.Mieru:
+		p["username"], p["password"], p["transport"] = s.User, s.Password, s.MieruTransport
+		// mihomo refuses `port` and `port-range` together; the range wins.
+		if s.PortRange != "" {
+			delete(p, "port")
+			p["port-range"] = s.PortRange
+		}
+		if s.Multiplexing != "" {
+			p["multiplexing"] = s.Multiplexing
+		}
+		if s.HandshakeMode != "" {
+			p["handshake-mode"] = s.HandshakeMode
+		}
+		if s.TrafficPattern != "" {
+			p["traffic-pattern"] = s.TrafficPattern
+		}
 	case domain.Hysteria2:
 		p["password"] = s.Password
 		if s.UpMbps != 0 {
@@ -235,6 +278,46 @@ func (b *builder) mihomoProxy(s *domain.Server) (map[string]any, error) {
 		}
 		if len(s.Reserved) > 0 {
 			p["reserved"] = s.Reserved
+		}
+		if s.MTU != 0 {
+			p["mtu"] = s.MTU
+		}
+		if opts := domain.AmneziaOptions(s.Amnezia); opts != nil {
+			p["amnezia-wg-option"] = opts
+		}
+	case domain.OpenVPN:
+		p["proto"], p["ca"] = s.Proto, s.CA
+		if s.Cipher != "" {
+			p["cipher"] = s.Cipher
+		}
+		// OpenVPN's own default HMAC is SHA1, mihomo's SHA256. A CBC cipher
+		// authenticates every packet with it, so a profile that leaves `auth`
+		// out must say SHA1 or the server drops all data. AEAD ciphers (GCM,
+		// ChaCha) ignore it, so nothing is written for them.
+		auth := s.Auth
+		if auth == "" && strings.HasSuffix(s.Cipher, "-CBC") {
+			auth = "SHA1"
+		}
+		if auth != "" {
+			p["auth"] = auth
+		}
+		if s.Cert != "" && s.Key != "" {
+			p["cert"], p["key"] = s.Cert, s.Key
+		}
+		if s.TLSCrypt != "" {
+			p["tls-crypt"] = s.TLSCrypt
+		}
+		if s.Username != "" {
+			p["username"], p["password"] = s.Username, s.Password
+		}
+		if s.CompLZO != "" {
+			p["comp-lzo"] = s.CompLZO
+		}
+		if s.Ping != 0 {
+			p["ping"] = s.Ping
+		}
+		if s.PingRestart != 0 {
+			p["ping-restart"] = s.PingRestart
 		}
 		if s.MTU != 0 {
 			p["mtu"] = s.MTU

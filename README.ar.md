@@ -44,9 +44,9 @@ Noctis عميل وكيل مجاني لـ VLESS وVMess وTrojan وShadowsocks و
 
 ## 🔌 بروتوكولات الوكيل المدعومة
 
-`VLESS` · `VLESS Reality` · `VMess` · `Trojan` · `Shadowsocks` · `Hysteria/2` · `TUIC` · `WireGuard` · `AnyTLS` · `ShadowTLS`
+`VLESS` · `VLESS Reality` · `VMess` · `Trojan` · `Shadowsocks` · `Hysteria/2` · `TUIC` · `WireGuard` · `AnyTLS` · `ShadowTLS` · `ShadowsocksR` · `AmneziaWG` · `Snell` · `Mieru` · `NaïveProxy` · `OpenVPN` · `SSH`
 
-يدعم Noctis: VLESS (بما في ذلك VLESS Reality) وVMess وTrojan وShadowsocks وHysteria2 وTUIC وWireGuard وAnyTLS وShadowTLS. تعمل إعدادات V2Ray وXray ولوحات 3X-UI كما هي — الصق رابط مشاركة أو رابط اشتراك وتترجمه الإضافة تلقائيًا إلى إعدادات المحرّك المناسب. يقبل كل محرّك TLS وReality وتدفّق XTLS vision؛ أمّا xhttp فهو لـ xray-core وحده.
+يدعم Noctis: VLESS (بما في ذلك VLESS Reality) وVMess وTrojan وShadowsocks وShadowsocksR وHysteria2 وTUIC وWireGuard وAmneziaWG وAnyTLS وShadowTLS وSnell وMieru وNaïveProxy وSSH وOpenVPN (ملفات .ovpn). تعمل إعدادات V2Ray وXray ولوحات 3X-UI كما هي — الصق رابط مشاركة أو رابط اشتراك وتترجمه الإضافة تلقائيًا إلى إعدادات المحرّك المناسب. يقبل كل محرّك TLS وReality وتدفّق XTLS vision؛ أمّا xhttp فهو لـ xray-core وحده.
 
 ## 🧩 كيف يعمل
 
@@ -159,7 +159,7 @@ VLESS بروتوكول وكيل خفيف من عائلة V2Ray/Xray. لا يحم
 نعم. ينقل Noctis معاملات Reality (Server Name وFingerprint وSNI وDest والمفتاح العام وShort ID) إلى المكوّن المحلي دون تغيير ويشغّل الخادم على محرّك يدعمها — يوفّر xray تدفّق XTLS-vision الكامل. الصق رابط مشاركة `vless://...flow=xtls-rprx-vision&security=reality` وتستورد الإضافة كل حقل.
 
 **ما بروتوكولات الوكيل التي يدعمها Noctis؟**
-VLESS وVMess وTrojan وShadowsocks وHysteria/2 وTUIC وWireGuard وAnyTLS وShadowTLS وSOCKS وHTTP — عبر tcp أو ws أو grpc أو httpupgrade أو http أو xhttp، مع TLS أو Reality أو تدفّق XTLS vision. وتعمل روابط مشاركة V2Ray وXray كما هي.
+VLESS وVMess وTrojan وShadowsocks وShadowsocksR وHysteria/2 وTUIC وWireGuard وAmneziaWG وAnyTLS وShadowTLS وSnell وMieru وNaïveProxy وOpenVPN وSSH وSOCKS وHTTP — عبر tcp أو ws أو grpc أو httpupgrade أو http أو xhttp أو mKCP أو QUIC، مع TLS أو Reality أو تدفّق XTLS vision. وتعمل روابط مشاركة V2Ray وXray كما هي.
 
 **هل استخدام إضافة وكيل لـ Chrome آمن؟**
 أكثر أمانًا من معظمها. لا يرسل Noctis أي شيء إلى مطوّره — لا تحليلات ولا قياس عن بُعد ولا إعدادات بعيدة. تبقى إعدادات الخوادم في تخزين المتصفّح. يعمل المكوّن المحلي دون صلاحيات مسؤول. تجد قائمة الصلاحيات الكاملة ومبرّراتها في [سياسة الخصوصية](./site/PRIVACY.md).

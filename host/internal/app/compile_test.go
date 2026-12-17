@@ -71,11 +71,11 @@ func TestCompileCoreAndSchemaChoices(t *testing.T) {
 		t.Errorf("preferred: %+v %v", pref, err)
 	}
 	// A server no core can run says so.
-	if _, err := a.AddServers([]string{"vless://d342d11e-d424-4583-b36e-524ab1f0afa4@h.example:443?type=kcp#KCP"}); err != nil {
+	if _, err := a.AddServers([]string{"vless://d342d11e-d424-4583-b36e-524ab1f0afa4@h.example:443?type=meek#KCP"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Compile(CompileInput{Ref: "KCP"}); !errors.Is(err, ErrNoCore) || !strings.Contains(err.Error(), "kcp") {
-		t.Errorf("kcp: %v", err)
+	if _, err := a.Compile(CompileInput{Ref: "KCP"}); !errors.Is(err, ErrNoCore) || !strings.Contains(err.Error(), "meek") {
+		t.Errorf("meek: %v", err)
 	}
 	// And a core that cannot run a server it was asked for says which can.
 	if _, err := a.Compile(CompileInput{Ref: "Frankfurt", Core: domain.CoreXray, Legacy: true}); err != nil {

@@ -122,8 +122,8 @@ func TestParseRejectsUnknownOption(t *testing.T) {
 // A server no core can run says which feature is the problem, and names the
 // placeholder entries panels return to unauthorised clients.
 func TestParseExplainsUnsupportedAndSentinels(t *testing.T) {
-	out, _, _ := exec(t, "parse", "vless://u@h.example:443?type=kcp")
-	if !strings.Contains(out, `transport "kcp"`) {
+	out, _, _ := exec(t, "parse", "vless://u@h.example:443?type=meek")
+	if !strings.Contains(out, `transport "meek"`) {
 		t.Errorf("no reason given:\n%s", out)
 	}
 	out, _, _ = exec(t, "parse", "trojan://x@0.0.0.0:1#Limit%20of%20devices%20reached")

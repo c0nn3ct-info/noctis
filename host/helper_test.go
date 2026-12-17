@@ -24,6 +24,8 @@ import (
 	"testing"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"noctis/internal/observe"
 )
 
@@ -63,7 +65,8 @@ func TestMain(m *testing.M) {
 // fakeTester emulates a `delay` tester instance: no inbound, a Clash API. The
 // first outbound's test_delay picks the answer: "ok" (42ms), "timeout",
 // "garbage" (not JSON), "zero" (a 200 with no delay), "exit" (log a fatal line
-// and exit before the API is up), "noapi" (never serve).
+// and exit before the API is up), "noapi" (never serve), "noproxy" (the API
+// answers but the proxy is not loaded yet, as mihomo does while it starts).
 func fakeTester(doc, exp map[string]any) {
 	api, _ := exp["clash_api"].(map[string]any)
 	addr, _ := api["external_controller"].(string)
@@ -74,6 +77,38 @@ func fakeTester(doc, exp map[string]any) {
 			behavior, _ = m["test_delay"].(string)
 		}
 	}
+	serveFakeTester(addr, secret, behavior)
+}
+
+// fakeMihomoTester emulates a `delay` tester instance for mihomo: the Clash
+// API sits at the top-level external-controller, and the test behavior is on
+// the proxy named proxy-out.
+func isFakeMihomoTester(doc map[string]any) bool {
+	proxies, _ := doc["proxies"].([]any)
+	for _, v := range proxies {
+		if m, ok := v.(map[string]any); ok && m["name"] == delayTag {
+			_, ok := m["test_delay"]
+			return ok
+		}
+	}
+	return false
+}
+
+func fakeMihomoTester(doc map[string]any) {
+	addr, _ := doc["external-controller"].(string)
+	secret, _ := doc["secret"].(string)
+	behavior := ""
+	if proxies, ok := doc["proxies"].([]any); ok {
+		for _, v := range proxies {
+			if m, ok := v.(map[string]any); ok && m["name"] == delayTag {
+				behavior, _ = m["test_delay"].(string)
+			}
+		}
+	}
+	serveFakeTester(addr, secret, behavior)
+}
+
+func serveFakeTester(addr, secret, behavior string) {
 	switch behavior {
 	case "exit":
 		fmt.Fprintln(os.Stderr, "FATAL[0000] start service: tester refused")
@@ -90,6 +125,15 @@ func fakeTester(doc, exp map[string]any) {
 		}
 		if r.URL.Path == "/version" {
 			fmt.Fprint(w, `{"version":"fake"}`)
+			return
+		}
+		if r.URL.Path == "/proxies/"+delayTag {
+			if behavior == "noproxy" {
+				w.WriteHeader(http.StatusNotFound)
+				fmt.Fprint(w, `{"message":"resource not found"}`)
+				return
+			}
+			fmt.Fprint(w, `{"name":"proxy-out"}`)
 			return
 		}
 		switch behavior {
@@ -242,10 +286,16 @@ func fakeCoreMain() {
 	}
 	var doc map[string]any
 	if err := json.Unmarshal(raw, &doc); err != nil {
-		os.Exit(3)
+		if yerr := yaml.Unmarshal(raw, &doc); yerr != nil {
+			os.Exit(3)
+		}
 	}
 	if exp, ok := doc["experimental"].(map[string]any); ok && doc["inbounds"] == nil {
 		fakeTester(doc, exp)
+		return
+	}
+	if isFakeMihomoTester(doc) {
+		fakeMihomoTester(doc)
 		return
 	}
 	behavior, _ := doc["test_behavior"].(string)

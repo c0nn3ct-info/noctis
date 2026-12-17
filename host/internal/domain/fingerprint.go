@@ -42,6 +42,54 @@ func FingerprintOf(s *Server) string {
 	}
 	w(encryption, s.Flow, s.Cipher, strconv.Itoa(s.AlterID))
 	w(s.Plugin, s.PluginOpts, s.Obfs, s.ObfsPassword)
+	// Only SSR carries these, so they are written only when present: every
+	// other protocol keeps the fingerprint it had before SSR was added, and a
+	// subscription refresh still matches the servers already in the store.
+	if s.ObfsParam != "" || s.SSRProtocol != "" || s.SSRProtocolParam != "" {
+		w(s.ObfsParam, s.SSRProtocol, s.SSRProtocolParam)
+	}
+	// Likewise Snell's credential and obfs host. Obfs and Version are already
+	// hashed above for every protocol.
+	if s.PSK != "" || s.ObfsHost != "" {
+		w(s.PSK, s.ObfsHost)
+	}
+	// Mieru's carrier, port range and traffic shaping decide what the server
+	// answers; the account is User and Password, hashed above. Only hashed when
+	// present, so every other protocol keeps its digest.
+	if s.MieruTransport != "" {
+		w(s.MieruTransport, s.PortRange, s.Multiplexing, s.HandshakeMode, s.TrafficPattern)
+	}
+	// AmneziaWG's obfuscation changes what the peer answers, so a plain
+	// WireGuard tunnel and its AmneziaWG version are different servers. Only
+	// hashed when present, so every other protocol keeps its digest.
+	if s.Amnezia != nil {
+		for _, key := range amneziaKeys {
+			if v, ok := amneziaEntry(s.Amnezia, key); ok {
+				w(key, fmt.Sprint(v))
+			}
+		}
+	}
+	// An OpenVPN profile is its endpoint plus the crypto and credentials of the
+	// file. Only hashed for OpenVPN, so every other protocol keeps its digest.
+	if s.Protocol == OpenVPN {
+		w(s.Proto, s.CA, s.Cert, s.Key, s.TLSCrypt, s.Auth, s.CompLZO, s.Username,
+			strconv.Itoa(s.MTU), strconv.Itoa(s.Ping), strconv.Itoa(s.PingRestart), strconv.FormatBool(s.AskCredentials),
+			strings.Join(s.Unrunnable, "\x1e"))
+	}
+	// A NaïveProxy server is its login, its QUIC flag and its headers. Only
+	// hashed for naive, so every other protocol keeps its digest; the headers
+	// are sorted so an object that arrives in another order is the same server.
+	if s.Protocol == Naive {
+		w(s.Username, strconv.FormatBool(s.QUIC))
+		names := make([]string, 0, len(s.ExtraHeaders))
+		for name := range s.ExtraHeaders {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			w(name, s.ExtraHeaders[name])
+		}
+	}
 	w(s.CongestionControl, s.UDPRelayMode, strconv.Itoa(s.Version), s.SocksVersion)
 	w(strings.Join(s.LocalAddress, ","))
 

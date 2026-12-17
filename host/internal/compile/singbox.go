@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -247,12 +248,46 @@ func typedDNSServer(tag, address, detour string) map[string]any {
 	return out
 }
 
+// quicALPN is what a v2ray QUIC link without an ALPN is dialled with. sing-box
+// defaults to h3 alone, which a server that offers no ALPN refuses; this list
+// connected to v2ray v5 and Xray 1.8.24 alike, including one that pins h3.
+var quicALPN = []string{"h3", "h2", "http/1.1"}
+
+// tlsCarrier is what the TLS layer rides on, which decides what sing-box takes.
+type tlsCarrier int
+
+const (
+	// tlsOverTCP takes a uTLS fingerprint.
+	tlsOverTCP tlsCarrier = iota
+	// tlsOverQUIC is Hysteria, Hysteria 2 and TUIC. sing-box's QUIC client takes
+	// standard TLS only: a uTLS fingerprint passes `check` and then fails every
+	// connection with "unsupported usage for uTLS".
+	tlsOverQUIC
+	// tlsOverV2rayQUIC is the v2ray QUIC transport: standard TLS as above, plus
+	// quicALPN when the server names no ALPN.
+	tlsOverV2rayQUIC
+)
+
+// carrierOf picks the server's tlsCarrier.
+func carrierOf(s *domain.Server) tlsCarrier {
+	switch {
+	case s.Transport != nil && s.Transport.Kind == domain.TransportQUIC:
+		return tlsOverV2rayQUIC
+	case s.Protocol == domain.Hysteria2, s.Protocol == domain.Hysteria, s.Protocol == domain.TUIC:
+		return tlsOverQUIC
+	}
+	return tlsOverTCP
+}
+
 // singBoxTLS renders the TLS layer. nil when there is none.
-func singBoxTLS(sec *domain.Security, host string) map[string]any {
+func singBoxTLS(sec *domain.Security, host string, carrier tlsCarrier) map[string]any {
 	if sec == nil || sec.Kind == domain.SecurityNone {
 		return nil
 	}
-	tls := map[string]any{"enabled": true, "utls": map[string]any{"enabled": true, "fingerprint": fingerprintOr(sec)}}
+	tls := map[string]any{"enabled": true}
+	if carrier == tlsOverTCP {
+		tls["utls"] = map[string]any{"enabled": true, "fingerprint": fingerprintOr(sec)}
+	}
 	if sec.Kind == domain.SecurityReality {
 		tls["server_name"] = sec.ServerName
 		reality := map[string]any{"enabled": true, "public_key": sec.PublicKey}
@@ -267,6 +302,8 @@ func singBoxTLS(sec *domain.Security, host string) map[string]any {
 	}
 	if len(sec.ALPN) > 0 {
 		tls["alpn"] = sec.ALPN
+	} else if carrier == tlsOverV2rayQUIC {
+		tls["alpn"] = slices.Clone(quicALPN)
 	}
 	if sec.AllowInsecure {
 		tls["insecure"] = true
@@ -303,6 +340,8 @@ func singBoxTransport(t *domain.Transport) map[string]any {
 			out["host"] = t.Host
 		}
 		return out
+	case domain.TransportQUIC:
+		return map[string]any{"type": "quic"}
 	}
 	return nil
 }
@@ -311,7 +350,7 @@ func singBoxTransport(t *domain.Transport) map[string]any {
 // unsupported feature here is a programming error, reported as one.
 func (b *builder) singBoxOutbound(s *domain.Server) (map[string]any, error) {
 	ob := map[string]any{"type": string(s.Protocol), "tag": ProxyTag, "server": s.Host, "server_port": s.Port}
-	tls := singBoxTLS(effectiveSecurity(s), s.Host)
+	tls := singBoxTLS(effectiveSecurity(s), s.Host, carrierOf(s))
 	transport := singBoxTransport(s.Transport)
 	setIf := func(k string, v string) {
 		if v != "" {
@@ -393,6 +432,19 @@ func (b *builder) singBoxOutbound(s *domain.Server) (map[string]any, error) {
 		setIf("username", s.User)
 		setIf("password", s.Password)
 		withTLS()
+	case domain.Naive:
+		// cronet takes its TLS settings from the system, so the block carries the
+		// server name and nothing else: utls and alpn are rejected, insecure is
+		// refused earlier. singBoxTLS would write all three.
+		ob["tls"] = map[string]any{"enabled": true, "server_name": serverNameOr(s.Security, s.Host)}
+		setIf("username", s.Username)
+		setIf("password", s.Password)
+		if s.QUIC {
+			ob["quic"] = true
+		}
+		if len(s.ExtraHeaders) > 0 {
+			ob["extra_headers"] = s.ExtraHeaders
+		}
 	default:
 		return nil, fmt.Errorf("%w: protocol %q", ErrUnsupported, s.Protocol)
 	}

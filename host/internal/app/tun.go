@@ -149,7 +149,15 @@ func (a *App) brokerReason() string {
 // broker is asked: an unqualified core or no trusted component, a sing-box too
 // old for the gateway schema, and listener ports — the core's only inbound is
 // the capture's upstream, so a port asked for could not be honoured.
-func modeThreeRefusal(a *App, coreID domain.Core, version string, in UpInput) error {
+func modeThreeRefusal(a *App, s *domain.Server, coreID domain.Core, version string, in UpInput) error {
+	// The system-mode install copies only the sing-box binary into its secured,
+	// digest-checked directory. A library loaded by that privileged process
+	// would sit outside the check, so the install is not extended for cronet,
+	// and a naive server has nothing to run on in mode 3 until the owner
+	// decides how the library is covered.
+	if s.Protocol == domain.Naive {
+		return ErrNaiveSystemMode
+	}
 	if reason := a.tunUnavailable(coreID); reason != "" {
 		return fmt.Errorf("%w: %s", ErrTUNUnavailable, reason)
 	}

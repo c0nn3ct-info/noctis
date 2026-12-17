@@ -22,17 +22,36 @@ var credentialCases = map[Protocol]string{
 	SSH:         "ssh://SECRETUSER0016:SECRETPASS0017@h.example:22?private_key=SECRETKEY0018",
 	SOCKS:       "socks5://SECRETUSER0019:SECRETPASS0020@h.example:1080",
 	HTTP:        "http://SECRETUSER0021:SECRETPASS0022@h.example:8080",
+	SSR:         "ssr://" + encodeBase64("h.example:443:origin:aes-256-cfb:plain:"+encodeBase64("SECRETPASS0023")),
+	Mieru:       "mierus://SECRETUSER0025:SECRETPASS0026@h.example?port=6666&profile=default&protocol=TCP",
+	Naive:       "naive+https://SECRETUSER0027:SECRETPASS0028@h.example:443?extra-headers=X-Auth%3A%20SECRETHDR0029",
+	Snell:       `{"proxies":[{"type":"snell","server":"h.example","port":443,"psk":"SECRETPSK0024","version":3}]}`,
+}
+
+// credentialServer parses the fixture for a protocol: share links through
+// ParseURI, Snell through its Clash entry since it has no link scheme.
+func credentialServer(t *testing.T, protocol Protocol) *Server {
+	t.Helper()
+	src := credentialCases[protocol]
+	if protocol == Snell {
+		p := parseClashYAML(src)
+		if p == nil || len(p.Servers) != 1 {
+			t.Fatalf("snell fixture did not parse: %+v", p)
+		}
+		return p.Servers[0]
+	}
+	return mustParse(t, src)
 }
 
 // Every protocol's credentials must be found by Credentials, or Redact cannot
 // remove what it does not know about.
 func TestCredentialsCoverEveryProtocol(t *testing.T) {
-	if len(credentialCases) != 13 {
-		t.Fatalf("the model has 13 protocols, the table has %d", len(credentialCases))
+	if len(credentialCases) != 17 {
+		t.Fatalf("the table covers 17 protocols, it has %d", len(credentialCases))
 	}
-	for protocol, uri := range credentialCases {
+	for protocol := range credentialCases {
 		t.Run(string(protocol), func(t *testing.T) {
-			s := mustParse(t, uri)
+			s := credentialServer(t, protocol)
 			if s.Protocol != protocol {
 				t.Fatalf("parsed as %q", s.Protocol)
 			}
@@ -52,9 +71,9 @@ func TestCredentialsCoverEveryProtocol(t *testing.T) {
 // A redacted server must not carry a credential anywhere its JSON can be read:
 // not in a field, not in the raw URI it was parsed from.
 func TestRedactLeavesNoSecretInJSON(t *testing.T) {
-	for protocol, uri := range credentialCases {
+	for protocol := range credentialCases {
 		t.Run(string(protocol), func(t *testing.T) {
-			s := mustParse(t, uri)
+			s := credentialServer(t, protocol)
 			encoded, err := json.Marshal(Redact(s))
 			if err != nil {
 				t.Fatal(err)
@@ -113,5 +132,31 @@ func TestContainsSecretIgnoresTrivialMatches(t *testing.T) {
 	}
 	if !ContainsSecret(&Server{Protocol: Trojan, Password: "hunter2"}, "pw=hunter2") {
 		t.Error("a real credential was missed")
+	}
+}
+
+// mKCP's seed encrypts the stream, so it is a credential of the transport
+// whatever protocol rides it. Redact copies the transport, so the server it
+// was given keeps its seed.
+func TestRedactMasksTheMkcpSeed(t *testing.T) {
+	s := mustParse(t, "vless://SECRETUUID0030@h.example:443?type=kcp&seed=SECRETSEED0031&headerType=wechat-video")
+	if got := Credentials(s)["seed"]; got != "SECRETSEED0031" {
+		t.Fatalf("Credentials seed = %q", got)
+	}
+	encoded, err := json.Marshal(Redact(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "SECRET") {
+		t.Fatalf("a credential survived redaction:\n%s", encoded)
+	}
+	if !strings.Contains(string(encoded), `"headerType":"wechat-video"`) {
+		t.Errorf("the header is not a secret and must stay:\n%s", encoded)
+	}
+	if s.Transport.Seed != "SECRETSEED0031" {
+		t.Errorf("Redact mutated the original transport: %q", s.Transport.Seed)
+	}
+	if got := Redact(mustParse(t, "vless://SECRETUUID0032@h.example:443?type=kcp")).Transport.Seed; got != "" {
+		t.Errorf("a transport with no seed grew one: %q", got)
 	}
 }

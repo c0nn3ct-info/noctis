@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -200,6 +201,20 @@ func TestURIListTakesWholeLine(t *testing.T) {
 	}
 	if p.Servers[0].Raw != line {
 		t.Errorf("raw = %q, want the whole line", p.Servers[0].Raw)
+	}
+}
+
+func TestExtractURIsPlainProxyLine(t *testing.T) {
+	const vless = "vless://d342d11e-d424-4583-b36e-524ab1f0afa4@example.com:443"
+	got := extractURIs("proxy.example.com:8080:user:pass\nuser:pass@1.2.3.4:3128\nhttp://user:pass@proxy.example.com:8080#Chicago\n" + vless)
+	want := []string{
+		"http://user:pass@proxy.example.com:8080",
+		"http://user:pass@1.2.3.4:3128",
+		"http://user:pass@proxy.example.com:8080#Chicago",
+		vless,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 

@@ -17,7 +17,7 @@ import (
 
 // Multi-core helper: hello reports `cores` (+ per-core versions). The extension
 // treats a missing `cores` field in the hello ack as a pre-multi-core helper.
-var hostVersion = "1.7.0"
+var hostVersion = "1.8.0"
 
 type incomingMsg struct {
 	ID   string          `json:"id"`
@@ -316,9 +316,13 @@ func dispatch(msg *incomingMsg, sup *supervisor, logger *log.Logger) ack {
 				// name sing-box categories SagerNet does not publish, since this
 				// helper builds them from the geo databases (geo_ruleset.go).
 				// "delay" measures a server through sing-box itself (delay.go);
-				// "delay-xray" through xray, for servers sing-box cannot run.
+				// "delay-xray" through xray, for servers sing-box cannot run;
+				// "delay-mihomo" through mihomo, for servers only it can run
+				// (AmneziaWG, SSR, Snell, Mieru).
 				// "listen-port" honours a fixed port for the core's listener.
-				"features": []string{"fetch", "route", "interfaces", "diagnostics", "local-rule-sets", "delay", "delay-xray", "listen-port"},
+				// "naive" is added only when the sing-box found can run a NaïveProxy
+				// outbound: 1.13 or newer with the cronet library beside it (cronet.go).
+				"features": helloFeatures(),
 			},
 		}
 	case "cores":

@@ -35,7 +35,8 @@ type delayArgs struct {
 	URL       string          `json:"url"`
 	TimeoutMs int             `json:"timeoutMs"`
 	// Core names the engine the config is for; empty is sing-box. xray takes a
-	// different path (delay_xray.go): it has no delay API to ask.
+	// different path (delay_xray.go): it has no delay API to ask. mihomo has a
+	// Clash API like sing-box, but its config is YAML (delay_mihomo.go).
 	Core string `json:"core,omitempty"`
 }
 
@@ -118,6 +119,8 @@ func (s *supervisor) delay(args delayArgs) (*delayResult, error) {
 	case "", "sing-box":
 	case "xray":
 		return s.delayViaXray(args)
+	case "mihomo":
+		return s.delayViaMihomo(args)
 	default:
 		return nil, fmt.Errorf("delay: core %q not supported", args.Core)
 	}

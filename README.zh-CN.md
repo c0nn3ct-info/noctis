@@ -44,9 +44,9 @@ Noctis 是一款免费的代理客户端，支持 VLESS、VMess、Trojan、Shado
 
 ## 🔌 支持的代理协议
 
-`VLESS` · `VLESS Reality` · `VMess` · `Trojan` · `Shadowsocks` · `Hysteria/2` · `TUIC` · `WireGuard` · `AnyTLS` · `ShadowTLS`
+`VLESS` · `VLESS Reality` · `VMess` · `Trojan` · `Shadowsocks` · `Hysteria/2` · `TUIC` · `WireGuard` · `AnyTLS` · `ShadowTLS` · `ShadowsocksR` · `AmneziaWG` · `Snell` · `Mieru` · `NaïveProxy` · `OpenVPN` · `SSH`
 
-Noctis 支持 VLESS（包括 VLESS Reality）、VMess、Trojan、Shadowsocks、Hysteria2、TUIC、WireGuard、AnyTLS 和 ShadowTLS。来自 V2Ray、Xray 和 3X-UI 面板的配置可直接使用——粘贴分享链接或订阅 URL，扩展会自动把它转换成相应引擎的配置。TLS、Reality 和 XTLS vision 流每个引擎都接受；xhttp 只有 xray-core 能构建。
+Noctis 支持 VLESS（包括 VLESS Reality）、VMess、Trojan、Shadowsocks、ShadowsocksR、Hysteria2、TUIC、WireGuard、AmneziaWG、AnyTLS、ShadowTLS、Snell、Mieru、NaïveProxy、SSH 和 OpenVPN（.ovpn 文件）。来自 V2Ray、Xray 和 3X-UI 面板的配置可直接使用——粘贴分享链接或订阅 URL，扩展会自动把它转换成相应引擎的配置。TLS、Reality 和 XTLS vision 流每个引擎都接受；xhttp 只有 xray-core 能构建。
 
 ## 🧩 工作原理
 
@@ -159,7 +159,7 @@ VPN 把系统上的每个应用都通过一条连接隧道化，通常还需要�
 支持。Noctis 会把 Reality 参数（Server Name、Fingerprint、SNI、Dest、public key、short ID）原样传给本机组件，并在支持它的引擎上运行该服务器——xray 提供完整的 XTLS-vision 流。粘贴一条 `vless://...flow=xtls-rprx-vision&security=reality` 分享链接，扩展会导入其中每个字段。
 
 **Noctis 支持哪些代理协议？**
-VLESS、VMess、Trojan、Shadowsocks、Hysteria/2、TUIC、WireGuard、AnyTLS、ShadowTLS、SOCKS 和 HTTP —— 可走 tcp、ws、grpc、httpupgrade、http 或 xhttp，并配合 TLS、Reality 或 XTLS vision 流。V2Ray 和 Xray 的分享链接可直接使用。
+VLESS、VMess、Trojan、Shadowsocks、ShadowsocksR、Hysteria/2、TUIC、WireGuard、AmneziaWG、AnyTLS、ShadowTLS、Snell、Mieru、NaïveProxy、OpenVPN、SSH、SOCKS 和 HTTP —— 可走 tcp、ws、grpc、httpupgrade、http、xhttp、mKCP 或 QUIC，并配合 TLS、Reality 或 XTLS vision 流。V2Ray 和 Xray 的分享链接可直接使用。
 
 **Chrome 代理扩展用起来安全吗？**
 比大多数更安全。Noctis 不向开发者发送任何东西——没有分析、没有遥测、没有远程配置。服务器配置保存在浏览器存储中。本机组件无需管理员权限即可运行。完整的权限清单和说明在[隐私政策](./site/PRIVACY.md)中。

@@ -84,8 +84,8 @@ func TestDelayViaXrayNeverReady(t *testing.T) {
 func TestDelayViaXrayRefuses(t *testing.T) {
 	withFakeXray(t)
 	sup := newSupervisor(nil)
-	if _, err := sup.delay(delayArgs{Core: "mihomo", Config: xrayDelayConfig("socks")}); err == nil || err.Error() != `delay: core "mihomo" not supported` {
-		t.Fatalf("mihomo: %v", err)
+	if _, err := sup.delay(delayArgs{Core: "bogus", Config: xrayDelayConfig("socks")}); err == nil || err.Error() != `delay: core "bogus" not supported` {
+		t.Fatalf("bogus core: %v", err)
 	}
 	if _, err := sup.delay(delayArgs{Core: "xray", Config: []byte("{")}); err == nil || !strings.Contains(err.Error(), "not json") {
 		t.Fatalf("bad config: %v", err)

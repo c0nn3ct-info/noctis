@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"reflect"
 	"testing"
 )
@@ -122,7 +123,20 @@ func TestTransportFromV2rayN(t *testing.T) {
 		{"grpc", "", "", "svc", Transport{Kind: TransportGRPC, ServiceName: "svc"}},
 		{"httpupgrade", "", "h", "/u", Transport{Kind: TransportHTTPUpgrade, Path: "/u", Host: []string{"h"}}},
 		{"h2", "", "a,b", "/p", Transport{Kind: TransportHTTP, Path: "/p", Host: []string{"a", "b"}}},
-		{"kcp", "", "", "", Transport{Kind: TransportUnsupported, Type: "kcp"}},
+		{"meek", "", "", "", Transport{Kind: TransportUnsupported, Type: "meek"}},
+		// v2rayN keeps the mKCP header in type, the seed in path and the dns domain in host.
+		{"kcp", "", "", "", Transport{Kind: TransportKCP}},
+		{"mkcp", "none", "", "", Transport{Kind: TransportKCP}},
+		{"kcp", "wechat-video", "", "s1", Transport{Kind: TransportKCP, HeaderType: "wechat-video", Seed: "s1"}},
+		{"kcp", "dns", "d.example.com", "", Transport{Kind: TransportKCP, HeaderType: "dns", Domain: "d.example.com"}},
+		{"kcp", "srtp", "d.example.com", "", Transport{Kind: TransportKCP, HeaderType: "srtp"}},
+		{"kcp", "http", "", "", Transport{Kind: TransportUnsupported, Type: "kcp+http"}},
+		// v2rayN keeps the QUIC security in host, the key in path and the header in type.
+		{"quic", "", "", "", Transport{Kind: TransportQUIC}},
+		{"quic", "none", "none", "", Transport{Kind: TransportQUIC}},
+		{"quic", "", "aes-128-gcm", "", Transport{Kind: TransportUnsupported, Type: "quic+security"}},
+		{"quic", "", "", "k", Transport{Kind: TransportUnsupported, Type: "quic+key"}},
+		{"quic", "wechat-video", "", "", Transport{Kind: TransportUnsupported, Type: "quic+header"}},
 	}
 	for _, tc := range cases {
 		got := transportFromV2rayN(tc.net, tc.headerType, tc.host, tc.path)
@@ -181,6 +195,89 @@ func TestParseShadowsocksRejections(t *testing.T) {
 	}
 	for _, tc := range cases {
 		wantErr(t, tc.uri, tc.want)
+	}
+}
+
+// ssrLink wraps a decoded SSR payload the way a panel does: unpadded base64url.
+func ssrLink(payload string) string { return "ssr://" + encodeBase64(payload) }
+
+// proxy.example.com:8388:auth_aes128_md5:aes-256-cfb:tls1.2_ticket_auth:pass
+//
+//	/?obfsparam=cdn.example.com&protoparam=123:abc&remarks=Tokyo
+const ssrFullURI = "ssr://cHJveHkuZXhhbXBsZS5jb206ODM4ODphdXRoX2FlczEyOF9tZDU6YWVzLTI1Ni1jZmI6dGxzMS4yX3RpY2tldF9hdXRoOmNHRnpjdy8_b2Jmc3BhcmFtPVkyUnVMbVY0WVcxd2JHVXVZMjl0JnByb3RvcGFyYW09TVRJek9tRmlZdyZyZW1hcmtzPVZHOXJlVzg"
+
+func TestParseSSR(t *testing.T) {
+	s := mustParse(t, ssrFullURI)
+	if s.Protocol != SSR || s.Host != "proxy.example.com" || s.Port != 8388 {
+		t.Fatalf("got %+v", s)
+	}
+	if s.SSRProtocol != "auth_aes128_md5" || s.Method != "aes-256-cfb" || s.Obfs != "tls1.2_ticket_auth" {
+		t.Errorf("protocol=%q method=%q obfs=%q", s.SSRProtocol, s.Method, s.Obfs)
+	}
+	if s.Password != "pass" || s.ObfsParam != "cdn.example.com" || s.SSRProtocolParam != "123:abc" {
+		t.Errorf("password=%q obfsParam=%q protocolParam=%q", s.Password, s.ObfsParam, s.SSRProtocolParam)
+	}
+	if s.Name != "Tokyo" || s.Raw != ssrFullURI {
+		t.Errorf("name=%q raw=%q", s.Name, s.Raw)
+	}
+}
+
+func TestParseSSRRejections(t *testing.T) {
+	pw := encodeBase64("pass")
+	wantErr(t, ssrLink("proxy.example.com:8388:auth_aes128_md5:aes-256-cfb:tls1.2_ticket_auth:/?remarks="+encodeBase64("Tokyo")),
+		"ShadowsocksR link has no password")
+	for _, main := range []string{
+		"h.example.com:443::aes-256-cfb:plain:" + pw + "/",
+		"h.example.com:443:origin::plain:" + pw + "/",
+		"h.example.com:443:origin:aes-256-cfb::" + pw + "/",
+	} {
+		wantErr(t, ssrLink(main), "ShadowsocksR link has no cipher, protocol or obfs")
+	}
+	wantErr(t, ssrLink("proxy.example.com:8388:origin:aes-256-cfb:plain:%%%/"), "ShadowsocksR link password is not valid base64")
+	wantErr(t, "ssr://%%%", "ShadowsocksR link payload is not valid base64")
+	wantErr(t, ssrLink("nocolons"), "ShadowsocksR link has a malformed payload")
+	for _, main := range []string{
+		":443:origin:aes-256-cfb:plain:" + pw + "/",
+		"h.example:0:origin:aes-256-cfb:plain:" + pw + "/",
+		"h.example:abc:origin:aes-256-cfb:plain:" + pw + "/",
+		"h.example:99999:origin:aes-256-cfb:plain:" + pw + "/",
+	} {
+		wantErr(t, ssrLink(main), "ShadowsocksR link has an invalid host or port")
+	}
+	// A foreign scheme reaching this parser directly is refused.
+	if _, err := parseSSR("vless://x@h:1"); err == nil || err.Error() != "not an ssr URI" {
+		t.Errorf("foreign scheme: %v", err)
+	}
+}
+
+// btoa('??>') is 'Pz8+', btoa('???') is 'Pz8/': the padding-free standard form
+// keeps the slash, which must not be mistaken for the parameter separator.
+func TestParseSSRStandardBase64PasswordWithSlash(t *testing.T) {
+	s := mustParse(t, ssrLink("h.example.com:443:origin:aes-256-cfb:plain:Pz8//?remarks="+encodeBase64("Slash")))
+	if s.Password != "???" || s.Name != "Slash" {
+		t.Errorf("password=%q name=%q", s.Password, s.Name)
+	}
+}
+
+func TestParseSSRIPv6AndDefaults(t *testing.T) {
+	uri := ssrLink("[2001:db8::1]:8388:origin:aes-256-cfb:plain:" + encodeBase64("s3cret") + "/?remarks=" + encodeBase64("v6"))
+	s := mustParse(t, uri)
+	if s.Host != "2001:db8::1" || s.Port != 8388 || s.SSRProtocol != "origin" || s.Method != "aes-256-cfb" ||
+		s.Obfs != "plain" || s.Password != "s3cret" || s.Name != "v6" {
+		t.Errorf("got %+v", s)
+	}
+	if s.ObfsParam != "" || s.SSRProtocolParam != "" {
+		t.Errorf("params present: %q/%q", s.ObfsParam, s.SSRProtocolParam)
+	}
+	// Remarks absent: the name falls back to host:port; a trailing slash is optional,
+	// and undecodable parameters are ignored rather than failing the entry.
+	bare := mustParse(t, ssrLink("1.2.3.4:443:origin:aes-256-cfb:plain:"+encodeBase64("pw")))
+	if bare.Name != "1.2.3.4:443" || bare.ObfsParam != "" || bare.SSRProtocolParam != "" {
+		t.Errorf("bare: %+v", bare)
+	}
+	bad := mustParse(t, ssrLink("1.2.3.4:443:origin:aes-256-cfb:plain:"+encodeBase64("pw")+"/?remarks=%%%&obfsparam=%%%&protoparam=%%%"))
+	if bad.Name != "1.2.3.4:443" || bad.ObfsParam != "" || bad.SSRProtocolParam != "" {
+		t.Errorf("bad params: %+v", bad)
 	}
 }
 
@@ -289,6 +386,40 @@ func TestParseWireGuardRejections(t *testing.T) {
 	wantErr(t, "wg://k@wg.example:51820?publickey=p", "missing local address")
 }
 
+func TestParseWireGuardAmnezia(t *testing.T) {
+	s := mustParse(t, "wireguard://pk@1.2.3.4:51820?publickey=p&address=10.0.0.2%2F32&jc=4&jmin=40&jmax=70&s1=0&h1=1&h2=100-200&i1=%3Cb%200xdeadbeef%3E&itime=30")
+	if s.Amnezia == nil {
+		t.Fatal("no amnezia")
+	}
+	data, err := json.Marshal(s.Amnezia)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"jc": float64(4), "jmin": float64(40), "jmax": float64(70), "s1": float64(0),
+		"h1": "1", "h2": "100-200", "i1": "<b 0xdeadbeef>", "itime": float64(30),
+	}
+	var got map[string]any
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("amnezia = %v, want %v", got, want)
+	}
+	// A plain link stays plain, and unusable values do not create an object.
+	if plain := mustParse(t, "wireguard://pk@1.2.3.4:51820?publickey=p&address=10.0.0.2%2F32"); plain.Amnezia != nil {
+		t.Errorf("plain link has amnezia: %+v", plain.Amnezia)
+	}
+	junk := mustParse(t, "wireguard://pk@1.2.3.4:51820?publickey=p&address=10.0.0.2%2F32&jc=fast&h1=")
+	if junk.Amnezia != nil {
+		t.Errorf("junk amnezia kept: %+v", junk.Amnezia)
+	}
+	// The helper map readers tolerate a number where a string key expects one.
+	if a := parseAmneziaMap(map[string]any{"H1": 1, "h2": "100-200"}); a == nil || *a.H1 != "1" || *a.H2 != "100-200" {
+		t.Errorf("parseAmneziaMap mixed values = %+v", a)
+	}
+}
+
 func TestParseAnyTLSAndShadowTLS(t *testing.T) {
 	s := mustParse(t, "anytls://pw@a.example:443?sni=a.example&insecure=1#A")
 	if s.Protocol != AnyTLS || s.Password != "pw" || !s.Security.AllowInsecure {
@@ -342,7 +473,7 @@ func TestParseSOCKS(t *testing.T) {
 		t.Errorf("credentials: %+v", s)
 	}
 	// Raw keeps the version the user pasted; the rewrite is only so one parser
-	// body can serve four spellings.
+	// body can serve every spelling.
 	if s.Raw[:9] != "socks5://" {
 		t.Errorf("raw = %q", s.Raw)
 	}
@@ -374,6 +505,7 @@ func TestParsersRejectForeignSchemes(t *testing.T) {
 	}{
 		{parseVMess, "not a vmess URI"},
 		{parseShadowsocks, "not a ss URI"},
+		{parseSSR, "not an ssr URI"},
 		{parseHysteria2, "not a hysteria2 URI"},
 		{parseWireGuard, "not a wireguard URI"},
 		{parseSOCKS, "not a socks URI"},

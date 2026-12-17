@@ -55,7 +55,24 @@ var (
 	ErrNoInstalledCore = errors.New("no installed core can run this server")
 	// ErrCoreVersion: the core is there but did not say which version it is.
 	ErrCoreVersion = errors.New("the core's version could not be read")
+	// ErrNaiveNoCronet: the sing-box found cannot start a NaïveProxy outbound
+	// because the cronet library is not beside it. Exit code 3 like any server
+	// the installed cores cannot run. The extension says "the helper"; here it
+	// is noctis, whose own sing-box and library are found first, before the
+	// helper's.
+	ErrNaiveNoCronet error = refusal("NaïveProxy needs the cronet library next to sing-box. Reinstall noctis to get it.")
+	// ErrNaiveOldSingBox: the outbound arrived in sing-box 1.13.
+	ErrNaiveOldSingBox error = refusal("NaïveProxy needs sing-box 1.13 or newer")
+	// ErrNaiveSystemMode: mode 3 does not carry NaïveProxy; see modeThreeRefusal.
+	ErrNaiveSystemMode error = refusal("NaïveProxy does not run in system mode yet: the system install carries sing-box without the cronet library")
 )
+
+// refusal is an unsupported-server error whose text is the whole message, with
+// no "this core cannot run the server" in front of it.
+type refusal string
+
+func (r refusal) Error() string { return string(r) }
+func (refusal) Unwrap() error   { return compile.ErrUnsupported }
 
 // Running is a session the caller owns.
 type Running struct {
@@ -169,6 +186,19 @@ func (a *App) Up(ctx context.Context, in UpInput) (*Running, error) {
 	if info.Version == "" && coreID == domain.CoreSingBox {
 		return nil, fmt.Errorf("%w: %s", ErrCoreVersion, info.Error)
 	}
+	// sing-box starts a naive outbound only with the cronet library beside it,
+	// and otherwise dies at launch with a line about a missing library. Mode 3
+	// has its own, earlier answer for naive (modeThreeRefusal).
+	// The version is judged first, as the extension does: a 1.12 has no library
+	// to find, and reinstalling the same build would not help.
+	if s.Protocol == domain.Naive && coreID == domain.CoreSingBox && in.SystemMode != 3 {
+		if major, minor, _ := domain.Semver2(info.Version); major < 1 || (major == 1 && minor < 13) {
+			return nil, ErrNaiveOldSingBox
+		}
+		if !core.CronetReady(info.Path, a.Cores.GOOS, a.Cores.Stat) {
+			return nil, ErrNaiveNoCronet
+		}
+	}
 
 	// Mode 3 (TUN) is settled before anything is built or launched: the core may
 	// not be qualified for it, the privileged component may not be installed or
@@ -192,7 +222,7 @@ func (a *App) Up(ctx context.Context, in UpInput) (*Running, error) {
 	id := newSessionID()
 	var tun *tunLease
 	if in.SystemMode == 3 {
-		if err := modeThreeRefusal(a, coreID, info.Version, in); err != nil {
+		if err := modeThreeRefusal(a, s, coreID, info.Version, in); err != nil {
 			return nil, err
 		}
 		if tun, err = a.raiseTUN(st.Preferences.TUN, id); err != nil {
@@ -377,6 +407,9 @@ func pickCore(s *domain.Server, asked, preferred domain.Core, installed []core.I
 		}
 		picked, ok := domain.SelectCore(s, asked, []domain.Core{asked})
 		if !ok {
+			if reasons := domain.UnsupportedReasons(s, asked); len(reasons) > 0 {
+				return "", core.Info{}, fmt.Errorf("%w: %s cannot run this server: %s", compile.ErrUnsupported, asked, strings.Join(reasons, "; "))
+			}
 			return "", core.Info{}, fmt.Errorf("%w: %s cannot run this server", compile.ErrUnsupported, asked)
 		}
 		return picked, info, nil

@@ -260,3 +260,54 @@ func TestOSEnvVersionProbeIsBounded(t *testing.T) {
 		t.Error("OSEnv is incomplete")
 	}
 }
+
+func TestCronetReady(t *testing.T) {
+	cases := []struct {
+		goos  string
+		files map[string]bool
+		want  bool
+	}{
+		{"darwin", nil, true},
+		{"linux", map[string]bool{"/opt/noctis/libcronet.so": true}, true},
+		{"linux", map[string]bool{"/opt/noctis/libcronet.dll": true}, false},
+		{"windows", map[string]bool{"/opt/noctis/libcronet.dll": true}, true},
+		{"windows", map[string]bool{"/opt/noctis/libcronet.so": true}, false},
+		{"plan9", map[string]bool{"/opt/noctis/libcronet.so": true}, false},
+	}
+	for _, tc := range cases {
+		f := &fakeEnv{goos: tc.goos, files: tc.files}
+		if got := CronetReady(filepath.FromSlash("/opt/noctis/sing-box"), tc.goos, f.Env().Stat); got != tc.want {
+			t.Errorf("%s %v: got %v, want %v", tc.goos, tc.files, got, tc.want)
+		}
+	}
+}
+
+// sing-box found through a PATH symlink has its library beside the real file,
+// and a directory with the library's name is not the library.
+func TestCronetReadyResolvesLinksAndWantsAFile(t *testing.T) {
+	real, link := t.TempDir(), t.TempDir()
+	bin := filepath.Join(real, "sing-box")
+	if err := os.WriteFile(bin, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(bin, filepath.Join(link, "sing-box")); err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+	if err := os.WriteFile(filepath.Join(real, "libcronet.so"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !CronetReady(filepath.Join(link, "sing-box"), "linux", os.Stat) {
+		t.Error("a symlinked sing-box lost its library")
+	}
+	// A dangling link falls back to the path as given.
+	if CronetReady(filepath.Join(link, "gone"), "linux", os.Stat) {
+		t.Error("a missing binary reads as ready")
+	}
+	dirOnly := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dirOnly, "libcronet.so"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if CronetReady(filepath.Join(dirOnly, "sing-box"), "linux", os.Stat) {
+		t.Error("a directory named libcronet.so counts as the library")
+	}
+}

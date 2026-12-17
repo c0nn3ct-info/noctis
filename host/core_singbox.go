@@ -65,7 +65,7 @@ func (c singBoxCore) InjectPort(raw []byte, port int) ([]byte, error) {
 var proxyOutboundTypes = map[string]bool{
 	"vless": true, "vmess": true, "trojan": true, "shadowsocks": true,
 	"hysteria": true, "hysteria2": true, "tuic": true, "wireguard": true,
-	"anytls": true, "shadowtls": true, "ssh": true, "socks": true, "http": true,
+	"anytls": true, "shadowtls": true, "ssh": true, "socks": true, "http": true, "naive": true,
 }
 
 func isProxyOutboundType(t string) bool {

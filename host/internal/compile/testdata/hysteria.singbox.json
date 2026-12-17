@@ -36,11 +36,7 @@
       "tag": "proxy-out",
       "tls": {
         "enabled": true,
-        "server_name": "h1.example",
-        "utls": {
-          "enabled": true,
-          "fingerprint": "chrome"
-        }
+        "server_name": "h1.example"
       },
       "type": "hysteria",
       "up_mbps": 50

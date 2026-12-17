@@ -57,11 +57,7 @@
       "tls": {
         "enabled": true,
         "insecure": true,
-        "server_name": "hy.example",
-        "utls": {
-          "enabled": true,
-          "fingerprint": "chrome"
-        }
+        "server_name": "hy.example"
       },
       "type": "hysteria2",
       "up_mbps": 100

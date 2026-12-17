@@ -44,9 +44,9 @@ Noctis — бесплатный прокси-клиент для VLESS, VMess, T
 
 ## 🔌 Поддерживаемые протоколы
 
-`VLESS` · `VLESS Reality` · `VMess` · `Trojan` · `Shadowsocks` · `Hysteria/2` · `TUIC` · `WireGuard` · `AnyTLS` · `ShadowTLS`
+`VLESS` · `VLESS Reality` · `VMess` · `Trojan` · `Shadowsocks` · `Hysteria/2` · `TUIC` · `WireGuard` · `AnyTLS` · `ShadowTLS` · `ShadowsocksR` · `AmneziaWG` · `Snell` · `Mieru` · `NaïveProxy` · `OpenVPN` · `SSH`
 
-Noctis поддерживает VLESS (включая VLESS Reality), VMess, Trojan, Shadowsocks, Hysteria2, TUIC, WireGuard, AnyTLS и ShadowTLS. Конфигурации V2Ray, Xray и панелей 3X-UI работают без преобразования вручную: вставьте ссылку подключения или адрес подписки, и расширение подготовит конфигурацию для нужного движка. TLS, Reality и поток XTLS vision принимает любой движок; xhttp есть только у xray-core.
+Noctis поддерживает VLESS (включая VLESS Reality), VMess, Trojan, Shadowsocks, ShadowsocksR, Hysteria2, TUIC, WireGuard, AmneziaWG, AnyTLS, ShadowTLS, Snell, Mieru, NaïveProxy, SSH и OpenVPN (файлы .ovpn). Конфигурации V2Ray, Xray и панелей 3X-UI работают без преобразования вручную: вставьте ссылку подключения или адрес подписки, и расширение подготовит конфигурацию для нужного движка. TLS, Reality и поток XTLS vision принимает любой движок; xhttp есть только у xray-core.
 
 ## 🧩 Как это устроено
 
@@ -159,7 +159,7 @@ VPN тоннелирует все приложения системы через
 Да. Noctis без изменений передаёт локальному компоненту параметры Reality (Server Name, Fingerprint, SNI, Dest, открытый ключ и short ID) и запускает сервер на совместимом движке. Xray полностью поддерживает поток XTLS Vision. Вставьте ссылку подключения `vless://...flow=xtls-rprx-vision&security=reality` — расширение импортирует все поля.
 
 **Какие протоколы прокси поддерживает Noctis?**
-VLESS, VMess, Trojan, Shadowsocks, Hysteria/2, TUIC, WireGuard, AnyTLS, ShadowTLS, SOCKS и HTTP — поверх tcp, ws, grpc, httpupgrade, http или xhttp, с TLS, Reality или потоком XTLS vision. Ссылки V2Ray и Xray работают как есть.
+VLESS, VMess, Trojan, Shadowsocks, ShadowsocksR, Hysteria/2, TUIC, WireGuard, AmneziaWG, AnyTLS, ShadowTLS, Snell, Mieru, NaïveProxy, OpenVPN, SSH, SOCKS и HTTP — поверх tcp, ws, grpc, httpupgrade, http, xhttp, mKCP или QUIC, с TLS, Reality или потоком XTLS vision. Ссылки V2Ray и Xray работают как есть.
 
 **Безопасно ли использовать прокси-расширение для Chrome?**
 Noctis ничего не отправляет разработчику: в нём нет аналитики, телеметрии и удалённой конфигурации. Конфигурации серверов хранятся в локальном хранилище браузера. Локальный компонент работает без прав администратора. Полный список разрешений и их назначение приведены в [политике конфиденциальности](./site/PRIVACY.md).

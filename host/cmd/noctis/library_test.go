@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -95,6 +96,71 @@ func TestAddFromStdin(t *testing.T) {
 	}
 	if strings.Count(out, "added") != 2 {
 		t.Errorf("out = %q", out)
+	}
+}
+
+// A .ovpn comes in on stdin like any other payload. The CLI has no dialog to
+// ask for a login, so a file that asks for one it does not carry is refused
+// with the line to add, and one with the login inline is added.
+func TestAddOvpnFromStdin(t *testing.T) {
+	const profile = "client\nremote vpn.example.com 1194 udp\n%s\n<ca>\n-----BEGIN CERTIFICATE-----\nZHVtbXktY2E=\n-----END CERTIFICATE-----\n</ca>\n"
+	feed := func(login string) {
+		old := stdin
+		stdin = strings.NewReader(fmt.Sprintf(profile, login))
+		t.Cleanup(func() { stdin = old })
+	}
+	sandbox(t)
+	feed("<auth-user-pass>\nuser\npass\n</auth-user-pass>")
+	out, errw, code := exec(t, "add", "-")
+	if code != exitOK || !strings.Contains(out, "added") || !strings.Contains(out, "vpn.example.com:1194") {
+		t.Fatalf("inline login: exit %d, out %q, stderr %q", code, out, errw)
+	}
+	listing, _, _ := exec(t, "ls", "--json")
+	var stored []struct {
+		Name, Protocol string
+		AskCredentials bool
+	}
+	if err := json.Unmarshal([]byte(listing), &stored); err != nil || len(stored) != 1 ||
+		stored[0].Name != "vpn.example.com:1194" || stored[0].Protocol != "openvpn" || stored[0].AskCredentials {
+		t.Errorf("listing = %q (%v)", listing, err)
+	}
+	if strings.Contains(listing, "pass") {
+		t.Errorf("the login leaked into the listing: %q", listing)
+	}
+
+	// The same server with a bare auth-user-pass: refused, nothing stored.
+	sandbox(t)
+	feed("auth-user-pass")
+	out, errw, code = exec(t, "add", "-")
+	const want = "the .ovpn asks for a login: add an <auth-user-pass> block with the login and password lines"
+	if code != exitError || !strings.Contains(errw, want) || strings.Contains(out, "added") {
+		t.Fatalf("bare login: exit %d, out %q, stderr %q", code, out, errw)
+	}
+	if listing, _, _ := exec(t, "ls", "--json"); strings.TrimSpace(listing) != "[]" {
+		t.Errorf("a refused profile was stored: %q", listing)
+	}
+
+	// A file that looks like a profile but cannot be read says why, and does
+	// not claim the text was unrecognised.
+	sandbox(t)
+	old := stdin
+	stdin = strings.NewReader("client\nremote vpn.example.com 99999\n<ca>\n-----BEGIN CERTIFICATE-----\nZHVtbXktY2E=\n-----END CERTIFICATE-----\n</ca>\n")
+	t.Cleanup(func() { stdin = old })
+	_, errw, code = exec(t, "add", "-")
+	if code != exitError || !strings.Contains(errw, "the .ovpn has an invalid port") || strings.Contains(errw, "no proxy entries") {
+		t.Errorf("unreadable: exit %d, stderr %q", code, errw)
+	}
+}
+
+// The byte order mark Windows editors put first is not part of the first line.
+func TestAddOvpnWithBOMFromStdin(t *testing.T) {
+	sandbox(t)
+	old := stdin
+	stdin = strings.NewReader("\ufeffremote vpn.example.com 1194\n<auth-user-pass>\nuser\npass\n</auth-user-pass>\n<ca>\n-----BEGIN CERTIFICATE-----\nZHVtbXktY2E=\n-----END CERTIFICATE-----\n</ca>\n")
+	t.Cleanup(func() { stdin = old })
+	out, errw, code := exec(t, "add", "-")
+	if code != exitOK || !strings.Contains(out, "vpn.example.com:1194") {
+		t.Fatalf("exit %d, out %q, stderr %q", code, out, errw)
 	}
 }
 
@@ -352,7 +418,7 @@ func TestShowWriteFailure(t *testing.T) {
 // out at connect time.
 func TestListFlagsUnsupported(t *testing.T) {
 	sandbox(t)
-	exec(t, "add", "vless://d342d11e-d424-4583-b36e-524ab1f0afa4@h.example:443?type=kcp#KCP")
+	exec(t, "add", "vless://d342d11e-d424-4583-b36e-524ab1f0afa4@h.example:443?type=meek#KCP")
 	out, _, code := exec(t, "ls")
 	if code != exitOK || !strings.Contains(out, "no core can run this") {
 		t.Errorf("exit %d, out:\n%s", code, out)

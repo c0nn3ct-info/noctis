@@ -2,13 +2,50 @@ package domain
 
 import (
 	"fmt"
+	"math"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 )
 
 // Clash / mihomo YAML: `proxies:` (or `proxy-providers:`) and `rules:`.
+
+// clashBpsRe is bandwidth as Clash writes it: a number of Mbps, or a string
+// with a unit ("30 Mbps", "1 Gbps"). Mirrors mbps in clash-yaml.ts.
+var clashBpsRe = regexp.MustCompile(`(?i)^\s*(\d+(?:\.\d+)?)\s*(?:([mg])bps)?\s*$`)
+
+// clashMbps reads a Clash bandwidth field as whole Mbps; 0 when it is not one
+// or rounds to nothing. sing-box takes whole Mbps, so smaller units are left
+// out rather than rounded to nothing.
+func clashMbps(v any) int {
+	var n float64
+	if f, ok := asNum(v); ok {
+		n = math.Round(f)
+	} else if s, ok := v.(string); ok {
+		m := clashBpsRe.FindStringSubmatch(s)
+		if m == nil {
+			return 0
+		}
+		f, err := strconv.ParseFloat(m[1], 64)
+		if err != nil {
+			return 0
+		}
+		if strings.ToLower(m[2]) == "g" {
+			f *= 1000
+		}
+		n = math.Round(f)
+	} else {
+		return 0
+	}
+	// Same ceiling as asInt: a bandwidth past it is not a real number of Mbps.
+	if n > 0 && n <= math.MaxInt32 {
+		return int(n)
+	}
+	return 0
+}
 
 func parseClashYAML(raw string) *Payload {
 	trimmed := strings.TrimSpace(raw)
@@ -54,11 +91,12 @@ func parseClashYAML(raw string) *Payload {
 	return p
 }
 
-// clashTLS reads the flat TLS fields. nil when nothing says TLS.
-func clashTLS(p map[string]any) *Security {
+// clashTLS reads the flat TLS fields. nil when nothing says TLS; forced reads
+// them on regardless (hysteria is TLS by definition).
+func clashTLS(p map[string]any, forced bool) *Security {
 	sni := nonEmpty(asStr(p["servername"]), asStr(p["sni"]))
 	fp := asStr(p["client-fingerprint"])
-	if !truthy(p["tls"]) && fp == "" && sni == "" {
+	if !forced && !truthy(p["tls"]) && fp == "" && sni == "" {
 		return nil
 	}
 	if reality := asRec(p["reality-opts"]); reality != nil {
@@ -110,12 +148,20 @@ func clashProxy(p map[string]any) (*Server, string) {
 	}
 	kind := lower(asStr(p["type"]))
 	host, port := asStr(p["server"]), asPort(p["port"], true)
+	// A Mieru entry may give only `port-range`; its first port stands in.
+	portRange, first := "", 0
+	if kind == "mieru" {
+		portRange, first = mieruPortRange(p["port-range"])
+		if port == 0 {
+			port = first
+		}
+	}
 	if host == "" || port == 0 {
 		return nil, "missing server or port"
 	}
 	s := &Server{Name: asStr(p["name"]), Host: host, Port: port, Raw: compactJSON(p)}
 	password, uuid := asStr(p["password"]), asStr(p["uuid"])
-	tls := clashTLS(p)
+	tls := clashTLS(p, false)
 	switch kind {
 	case "vless":
 		if uuid == "" {
@@ -158,6 +204,48 @@ func clashProxy(p map[string]any) (*Server, string) {
 			}
 			s.PluginOpts = strings.Join(parts, ";")
 		}
+	case "ssr":
+		method := asStr(p["cipher"])
+		if password == "" || method == "" {
+			return nil, "ssr without a cipher or password"
+		}
+		s.Protocol, s.Method, s.Password = SSR, method, password
+		// Like the extension's `str(p.obfs) ?? 'plain'`: only an absent or
+		// non-string value takes the default; an explicit string is kept.
+		if v, ok := p["obfs"].(string); ok {
+			s.Obfs = v
+		} else {
+			s.Obfs = "plain"
+		}
+		if v, ok := p["protocol"].(string); ok {
+			s.SSRProtocol = v
+		} else {
+			s.SSRProtocol = "origin"
+		}
+		s.ObfsParam = asStr(p["obfs-param"])
+		s.SSRProtocolParam = asStr(p["protocol-param"])
+	case "snell":
+		psk := asStr(p["psk"])
+		if psk == "" {
+			return nil, "snell without a psk"
+		}
+		s.Protocol, s.PSK = Snell, psk
+		s.Version, _ = asInt(p["version"], true)
+		if opts := asRec(p["obfs-opts"]); opts != nil {
+			if mode := asStr(opts["mode"]); mode == "http" || mode == "tls" {
+				s.Obfs = mode
+				s.ObfsHost = asStr(opts["host"])
+			}
+		}
+	case "mieru":
+		user, carrier := asStr(p["username"]), strings.ToUpper(asStr(p["transport"]))
+		if user == "" || password == "" || (carrier != "TCP" && carrier != "UDP") {
+			return nil, "mieru without a username, password or TCP/UDP transport"
+		}
+		s.Protocol, s.User, s.Password, s.MieruTransport, s.PortRange = Mieru, user, password, carrier, portRange
+		s.Multiplexing = asStr(p["multiplexing"])
+		s.HandshakeMode = asStr(p["handshake-mode"])
+		s.TrafficPattern = asStr(p["traffic-pattern"])
 	case "hysteria2":
 		password = nonEmpty(password, asStr(p["auth"]))
 		if password == "" {
@@ -167,9 +255,23 @@ func clashProxy(p map[string]any) (*Server, string) {
 		if asStr(p["obfs"]) == "salamander" && asStr(p["obfs-password"]) != "" {
 			s.Obfs, s.ObfsPassword = "salamander", asStr(p["obfs-password"])
 		}
-		s.UpMbps, _ = asInt(p["up"], true)
-		s.DownMbps, _ = asInt(p["down"], true)
+		s.UpMbps, s.DownMbps = clashMbps(p["up"]), clashMbps(p["down"])
 		s.Security = tlsOrDefault(tls)
+	case "hysteria":
+		s.Protocol = Hysteria
+		s.AuthPayload = nonEmpty(asStr(p["auth-str"]), asStr(p["auth_str"]))
+		s.Obfs = asStr(p["obfs"])
+		s.UpMbps, s.DownMbps = clashMbps(p["up"]), clashMbps(p["down"])
+		// Hysteria always runs over TLS: sni, alpn and skip-cert-verify apply
+		// without a `tls: true` to switch them on.
+		s.Security = clashTLS(p, true)
+		// No config builder passes `protocol` on, so a server that expects
+		// faketcp or wechat-video never answers the plain UDP dial. It is
+		// recorded as an unsupported transport: Unsupported itself is derived
+		// (Identify recomputes it), so a reason set here would not survive.
+		if over := lower(asStr(p["protocol"])); over != "" && over != "udp" {
+			s.Transport = &Transport{Kind: TransportUnsupported, Type: over}
+		}
 	case "tuic":
 		if uuid == "" || password == "" {
 			return nil, "tuic without a uuid or password"
@@ -194,6 +296,22 @@ func clashProxy(p map[string]any) (*Server, string) {
 		}
 		s.PreSharedKey = asStr(p["preshared-key"])
 		s.MTU, _ = asInt(p["mtu"], true)
+		if awg := asRec(p["amnezia-wg-option"]); awg != nil {
+			s.Amnezia = parseAmneziaMap(awg)
+		}
+	case "openvpn":
+		ca := strings.TrimSpace(asStr(p["ca"]))
+		if ca == "" {
+			return nil, "openvpn without a ca certificate"
+		}
+		clashOpenVPN(s, p, ca)
+	case "ssh":
+		user := asStr(p["username"])
+		if user == "" {
+			return nil, "ssh without a username"
+		}
+		s.Protocol, s.User, s.Password = SSH, user, password
+		s.PrivateKey = asStr(p["private-key"])
 	case "socks5":
 		s.Protocol, s.SocksVersion = SOCKS, "5"
 		s.User, s.Password = asStr(p["username"]), password
@@ -263,4 +381,46 @@ func parseClashRules(v any) *Routing {
 	r := b.routing()
 	r.Mode = mode
 	return r
+}
+
+// clashOpenVPN fills an OpenVPN server from a Clash entry, which carries
+// mihomo's option names. It mirrors the openvpn case of clash-yaml.ts.
+func clashOpenVPN(s *Server, p map[string]any, ca string) {
+	s.Protocol, s.CA = OpenVPN, ca
+	s.Proto = "udp"
+	if ovpnTCPRe.MatchString(asStr(p["proto"])) {
+		s.Proto = "tcp"
+	}
+	text := func(key string) string { return strings.TrimSpace(asStr(p[key])) }
+	positive := func(key string) int {
+		if n, ok := asInt(p[key], true); ok && n > 0 {
+			return n
+		}
+		return 0
+	}
+	// YAML reads `password: 1234` as a number; it is still the login.
+	login := func(key string) string {
+		if f, ok := asNum(p[key]); ok {
+			return strconv.FormatFloat(f, 'f', -1, 64)
+		}
+		return asStr(p[key])
+	}
+	if c := asStr(p["cipher"]); c != "" {
+		s.Cipher = normaliseOvpnCipher(c)
+	}
+	if a := asStr(p["auth"]); a != "" {
+		s.Auth = normaliseOvpnDigest(a)
+	}
+	// YAML may write `yes` as a boolean.
+	lzo := strings.ToLower(asStr(p["comp-lzo"]))
+	if p["comp-lzo"] == true {
+		lzo = "yes"
+	}
+	if lzo == "yes" || lzo == "adaptive" {
+		s.CompLZO = lzo
+	}
+	s.Cert, s.Key, s.TLSCrypt = text("cert"), text("key"), text("tls-crypt")
+	s.Username, s.Password = login("username"), login("password")
+	s.Ping, s.PingRestart, s.MTU = positive("ping"), positive("ping-restart"), positive("mtu")
+	s.Raw = serializeOpenVPN(s)
 }

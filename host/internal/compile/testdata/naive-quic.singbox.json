@@ -1,0 +1,67 @@
+{
+  "log": {
+    "level": "warn"
+  },
+  "dns": {
+    "final": "remote",
+    "servers": [
+      {
+        "detour": "proxy-out",
+        "server": "1.1.1.1",
+        "tag": "remote",
+        "type": "https"
+      },
+      {
+        "server": "1.1.1.1",
+        "tag": "dns-direct",
+        "type": "udp"
+      }
+    ]
+  },
+  "inbounds": [
+    {
+      "listen": "127.0.0.1",
+      "listen_port": 1080,
+      "tag": "mixed-in",
+      "type": "mixed"
+    }
+  ],
+  "outbounds": [
+    {
+      "extra_headers": {
+        "X-Custom": "one"
+      },
+      "password": "pass",
+      "quic": true,
+      "server": "proxy.example.com",
+      "server_port": 8443,
+      "tag": "proxy-out",
+      "tls": {
+        "enabled": true,
+        "server_name": "front.example.com"
+      },
+      "type": "naive",
+      "username": "user"
+    },
+    {
+      "tag": "direct",
+      "type": "direct"
+    }
+  ],
+  "route": {
+    "default_domain_resolver": {
+      "server": "dns-direct",
+      "strategy": "prefer_ipv4"
+    },
+    "final": "proxy-out",
+    "rules": [
+      {
+        "action": "sniff"
+      },
+      {
+        "action": "hijack-dns",
+        "protocol": "dns"
+      }
+    ]
+  }
+}

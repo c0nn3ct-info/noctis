@@ -85,6 +85,12 @@ func DescribeTransport(t *domain.Transport) string {
 		if t.HeaderType != "" {
 			parts = append(parts, "header="+t.HeaderType)
 		}
+	case domain.TransportKCP:
+		// The seed is a credential, so only the header is shown.
+		parts = append(parts, "kcp")
+		if t.HeaderType != "" {
+			parts = append(parts, "header="+t.HeaderType)
+		}
 	case domain.TransportGRPC:
 		parts = append(parts, "grpc")
 		if t.ServiceName != "" {

@@ -27,25 +27,30 @@ type Parser func(uri string) (*Server, error)
 // parsers is the scheme registry. Aliases point at the same function, so
 // `hy2://` and `hysteria2://` cannot drift apart.
 var parsers = map[string]Parser{
-	"vless":     parseVLESS,
-	"vmess":     parseVMess,
-	"trojan":    parseTrojan,
-	"ss":        parseShadowsocks,
-	"hysteria2": parseHysteria2,
-	"hy2":       parseHysteria2,
-	"hysteria":  parseHysteria,
-	"tuic":      parseTUIC,
-	"wireguard": parseWireGuard,
-	"wg":        parseWireGuard,
-	"anytls":    parseAnyTLS,
-	"shadowtls": parseShadowTLS,
-	"ssh":       parseSSH,
-	"socks":     parseSOCKS,
-	"socks5":    parseSOCKS,
-	"socks4":    parseSOCKS,
-	"socks4a":   parseSOCKS,
-	"http":      parseHTTP,
-	"https":     parseHTTP,
+	"vless":       parseVLESS,
+	"vmess":       parseVMess,
+	"trojan":      parseTrojan,
+	"ssr":         parseSSR,
+	"mierus":      parseMieru,
+	"naive+https": parseNaive,
+	"naive+quic":  parseNaive,
+	"ss":          parseShadowsocks,
+	"hysteria2":   parseHysteria2,
+	"hy2":         parseHysteria2,
+	"hysteria":    parseHysteria,
+	"tuic":        parseTUIC,
+	"wireguard":   parseWireGuard,
+	"wg":          parseWireGuard,
+	"anytls":      parseAnyTLS,
+	"shadowtls":   parseShadowTLS,
+	"ssh":         parseSSH,
+	"socks":       parseSOCKS,
+	"socks5":      parseSOCKS,
+	"socks5h":     parseSOCKS,
+	"socks4":      parseSOCKS,
+	"socks4a":     parseSOCKS,
+	"http":        parseHTTP,
+	"https":       parseHTTP,
 }
 
 var schemeRe = regexp.MustCompile(`^([a-zA-Z0-9+-]+)://`)
@@ -53,13 +58,18 @@ var schemeRe = regexp.MustCompile(`^([a-zA-Z0-9+-]+)://`)
 // ParseURI turns one share link into a server.
 func ParseURI(uri string) (*Server, error) {
 	trimmed := strings.TrimSpace(uri)
+	// `host:port:user:pass` and `user:pass@host:port` carry no scheme: they are
+	// read as the http:// link they stand for.
+	if plain, ok := plainProxyURI(trimmed); ok {
+		trimmed = plain
+	}
 	m := schemeRe.FindStringSubmatch(trimmed)
 	if m == nil {
 		return nil, parseErr("missing scheme")
 	}
 	scheme := strings.ToLower(m[1])
 	if scheme == "openvpn" {
-		return nil, parseErr("OpenVPN is not supported (no core has an openvpn outbound)")
+		return nil, parseErr("OpenVPN is added from a .ovpn file, not a link")
 	}
 	fn, ok := parsers[scheme]
 	if !ok {
@@ -318,6 +328,18 @@ func HintForSentinel(name string) SentinelHint {
 }
 
 var semverRe = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)`)
+
+// Semver3 is Semver2 with the patch level, for the one check that needs it.
+func Semver3(v string) (major, minor, patch int, ok bool) {
+	m := semverRe.FindStringSubmatch(v)
+	if m == nil {
+		return 0, 0, 0, false
+	}
+	major, _ = strconv.Atoi(m[1])
+	minor, _ = strconv.Atoi(m[2])
+	patch, _ = strconv.Atoi(m[3])
+	return major, minor, patch, true
+}
 
 // Semver2 pulls the major and minor out of a core's version banner.
 func Semver2(v string) (major, minor int, ok bool) {

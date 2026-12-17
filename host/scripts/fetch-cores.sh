@@ -44,6 +44,11 @@ fetch_singbox() {
   tar -xzf "$tmp/sb.tar.gz" -C "$tmp"
   cp "$tmp/$name/sing-box" "$OUT_DIR/sing-box"
   chmod +x "$OUT_DIR/sing-box"; strip_quarantine "$OUT_DIR/sing-box"
+  # NaïveProxy needs the cronet library beside sing-box. The linux archives carry
+  # it, the darwin ones do not, so a missing file is not an error.
+  if [[ -f "$tmp/$name/libcronet.so" ]]; then
+    cp "$tmp/$name/libcronet.so" "$OUT_DIR/libcronet.so"
+  fi
   "$OUT_DIR/sing-box" version | head -1
 }
 

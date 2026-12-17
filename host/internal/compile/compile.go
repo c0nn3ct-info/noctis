@@ -208,6 +208,11 @@ func Build(s *domain.Server, opts Options) (*Result, error) {
 		if !known {
 			return nil, ErrVersionUnknown
 		}
+		// naive arrived in sing-box 1.13; 1.12 reads the modern schema but has no
+		// such outbound, and the legacy schema has none either.
+		if s.Protocol == domain.Naive && (major < 1 || (major == 1 && minor < 13)) {
+			return nil, fmt.Errorf("%w: NaïveProxy needs sing-box 1.13 or newer", ErrUnsupported)
+		}
 		if major < 1 || (major == 1 && minor < 12) {
 			if opts.Gateway != nil {
 				// The legacy schema resolves through the system resolver, which
@@ -224,6 +229,13 @@ func Build(s *domain.Server, opts Options) (*Result, error) {
 		variant = VariantXray
 		config, err = b.xray(s)
 	default:
+		// mihomo before 1.19.28 completes the OpenVPN handshake and then never
+		// forwards a packet (measured on v1.19.27: its write semaphore is never
+		// initialised). An unknown version does not block.
+		if major, minor, patch, known := domain.Semver3(opts.CoreVersion); s.Protocol == domain.OpenVPN && known &&
+			(major < 1 || (major == 1 && (minor < 19 || (minor == 19 && patch < 28)))) {
+			return nil, fmt.Errorf("%w: OpenVPN needs mihomo 1.19.28 or newer, this is %s", ErrUnsupported, opts.CoreVersion)
+		}
 		variant, format = VariantMihomo, "yaml"
 		config, err = b.mihomo(s)
 	}
@@ -259,12 +271,16 @@ func supports(core domain.Core, s *domain.Server) bool {
 
 // unsupportedError says why, and which core could.
 func unsupportedError(core domain.Core, s *domain.Server) error {
-	if reasons := domain.UnsupportedReasons(s); len(reasons) > 0 {
+	if reasons := domain.UnsupportedReasons(s, core); len(reasons) > 0 {
 		return fmt.Errorf("%w: %s", ErrUnsupported, strings.Join(reasons, "; "))
 	}
 	able := make([]string, 0, 2)
 	for _, c := range domain.SupportedBy(s) {
 		able = append(able, string(c))
+	}
+	if len(able) == 0 {
+		// No core at all: the any-core reasons say why, at least generically.
+		return fmt.Errorf("%w: %s", ErrUnsupported, strings.Join(domain.UnsupportedReasons(s), "; "))
 	}
 	return fmt.Errorf("%w: %s does not implement what this server needs; %s can run it", ErrUnsupported, core, strings.Join(able, ", "))
 }

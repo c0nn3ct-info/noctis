@@ -246,6 +246,15 @@ func serverToWire(s *domain.Server) (map[string]any, error) {
 		if s.SocksVersion != "" {
 			m["version"] = s.SocksVersion
 		}
+	case domain.Naive:
+		// A required boolean in the extension's NaiveServer.
+		m["quic"] = s.QUIC
+	case domain.OpenVPN:
+		// A required boolean in the extension's OpenVpnServer; omitempty would
+		// leave it out of every server that has a login.
+		m["askCredentials"] = s.AskCredentials
+		// Likewise `ca`, a required string, empty for a `ca <file>` profile.
+		m["ca"] = s.CA
 	}
 	return m, nil
 }
@@ -302,8 +311,8 @@ func serverFromWire(raw any) (*domain.Server, error) {
 
 func knownProtocol(p domain.Protocol) bool {
 	switch p {
-	case domain.VLESS, domain.VMess, domain.Trojan, domain.Shadowsocks, domain.Hysteria, domain.Hysteria2,
-		domain.TUIC, domain.WireGuard, domain.AnyTLS, domain.ShadowTLS, domain.SSH, domain.SOCKS, domain.HTTP:
+	case domain.VLESS, domain.VMess, domain.Trojan, domain.Shadowsocks, domain.SSR, domain.Snell, domain.Mieru, domain.Hysteria, domain.Hysteria2,
+		domain.TUIC, domain.WireGuard, domain.AnyTLS, domain.ShadowTLS, domain.SSH, domain.SOCKS, domain.HTTP, domain.OpenVPN, domain.Naive:
 		return true
 	}
 	return false

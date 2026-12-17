@@ -92,6 +92,8 @@ func singBoxTransport(t map[string]any) *Transport {
 		return tr
 	case "http":
 		return &Transport{Kind: TransportHTTP, Path: asStr(t["path"]), Host: nonEmptyList(asStrList(t["host"]))}
+	case "quic":
+		return &Transport{Kind: TransportQUIC}
 	default:
 		return &Transport{Kind: TransportUnsupported, Type: kind}
 	}
@@ -156,6 +158,22 @@ func singBoxOutbound(ob map[string]any) (*Server, string) {
 		}
 		s.UpMbps, _ = asInt(ob["up_mbps"], false)
 		s.DownMbps, _ = asInt(ob["down_mbps"], false)
+	case Naive:
+		s.Username, s.Password, s.QUIC = asStr(ob["username"]), password, ob["quic"] == true
+		// Only strings are headers; an object with none is no headers at all.
+		for name, value := range asRec(ob["extra_headers"]) {
+			if v, ok := value.(string); ok {
+				if s.ExtraHeaders == nil {
+					s.ExtraHeaders = map[string]string{}
+				}
+				s.ExtraHeaders[name] = v
+			}
+		}
+		// cronet reads no REALITY, so a block that asks for one is plain TLS
+		// here. A missing block is TLS too: naive always runs over it.
+		if s.Security == nil || s.Security.Kind != SecurityTLS {
+			s.Security = &Security{Kind: SecurityTLS}
+		}
 	case Hysteria:
 		s.AuthPayload, s.Obfs = asStr(ob["auth_str"]), asStr(ob["obfs"])
 		s.UpMbps, _ = asInt(ob["up_mbps"], false)
@@ -214,7 +232,7 @@ func singBoxOutbound(ob map[string]any) (*Server, string) {
 var singBoxTypes = map[string]Protocol{
 	"vless": VLESS, "vmess": VMess, "trojan": Trojan, "shadowsocks": Shadowsocks,
 	"hysteria2": Hysteria2, "hysteria": Hysteria, "tuic": TUIC, "wireguard": WireGuard,
-	"anytls": AnyTLS, "shadowtls": ShadowTLS, "ssh": SSH, "socks": SOCKS, "http": HTTP,
+	"anytls": AnyTLS, "shadowtls": ShadowTLS, "ssh": SSH, "socks": SOCKS, "http": HTTP, "naive": Naive,
 }
 
 // ParseSingBoxRoute reads a `route` block into the three-bucket model. nil when

@@ -662,10 +662,25 @@ func (a *App) ImportText(text string) (AddResult, error) {
 		result.Entries = append(result.Entries, AddEntry{Outcome: AddedSentinel, Name: s.Name, Hint: string(domain.HintForSentinel(s.Name))})
 	}
 	if payload.Empty() {
-		result.Entries = append(result.Entries, AddEntry{Outcome: AddedFailed,
-			Error: fmt.Sprintf("no proxy entries: the text was %s (tried %s)", domain.DescribePayload(text, ""), domain.SupportedFormats)})
+		// A recognised format that could not be read has already said why.
+		if payload.Format == "" {
+			result.Entries = append(result.Entries, AddEntry{Outcome: AddedFailed,
+				Error: fmt.Sprintf("no proxy entries: the text was %s (tried %s)", domain.DescribePayload(text, ""), domain.SupportedFormats)})
+		}
 		return result, nil
 	}
+	// The CLI has no dialog to ask for a login in, so a .ovpn that asks for one
+	// it does not carry is refused instead of imported as a server that cannot
+	// start.
+	kept := payload.Servers[:0:0]
+	for _, s := range payload.Servers {
+		if s.Protocol == domain.OpenVPN && s.AskCredentials && s.Username == "" {
+			result.Entries = append(result.Entries, AddEntry{Outcome: AddedFailed, Name: s.Name, Error: domain.ErrOpenVPNLogin.Error()})
+			continue
+		}
+		kept = append(kept, s)
+	}
+	payload.Servers = kept
 	if len(payload.Servers) == 0 {
 		return result, nil
 	}

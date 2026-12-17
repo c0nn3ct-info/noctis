@@ -76,19 +76,36 @@ func TestSingBoxVLESSEdges(t *testing.T) {
 		t.Error("vless without uuid accepted")
 	}
 	s := sbOne(t, map[string]any{"type": "vless", "server": "h.example", "server_port": 443, "uuid": "u",
-		"tls": map[string]any{"enabled": false}, "transport": map[string]any{"type": "quic"}})
+		"tls": map[string]any{"enabled": false}, "transport": map[string]any{"type": "meek"}})
 	if s.Name != "h.example:443" || s.Security != nil {
 		t.Errorf("got %+v", s)
 	}
 	// A transport no core implements is kept and flagged, as the URI parser
 	// does, rather than silently read as tcp.
-	if s.Transport.Kind != TransportUnsupported || s.Transport.Type != "quic" || len(UnsupportedReasons(s)) == 0 {
+	if s.Transport.Kind != TransportUnsupported || s.Transport.Type != "meek" || len(UnsupportedReasons(s)) == 0 {
 		t.Errorf("transport = %+v unsupported = %v", s.Transport, UnsupportedReasons(s))
 	}
 	bare := sbOne(t, map[string]any{"type": "vless", "server": "h.example", "server_port": 443, "uuid": "u",
 		"tls": map[string]any{"enabled": true, "reality": map[string]any{"enabled": true}}})
 	if bare.Security.Kind != SecurityReality || bare.Security.ServerName != "" || bare.Security.PublicKey != "" {
 		t.Errorf("reality defaults: %+v", bare.Security)
+	}
+}
+
+// sing-box has no mKCP transport, so a `kcp` block stays flagged.
+func TestSingBoxKCPTransportStaysUnsupported(t *testing.T) {
+	s := sbOne(t, map[string]any{"type": "vless", "server": "h.example", "server_port": 443, "uuid": "u",
+		"transport": map[string]any{"type": "kcp"}})
+	if s.Transport.Kind != TransportUnsupported || s.Transport.Type != "kcp" {
+		t.Errorf("transport = %+v", s.Transport)
+	}
+}
+
+func TestSingBoxQUICTransport(t *testing.T) {
+	s := sbOne(t, map[string]any{"type": "vless", "server": "h.example", "server_port": 443, "uuid": "u",
+		"tls": map[string]any{"enabled": true}, "transport": map[string]any{"type": "quic"}})
+	if s.Transport.Kind != TransportQUIC {
+		t.Errorf("transport = %+v", s.Transport)
 	}
 }
 

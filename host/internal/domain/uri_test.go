@@ -41,6 +41,15 @@ func asParseError(err error, target **ParseError) bool {
 	return ok
 }
 
+func TestExtractURIKeepsSSRWhole(t *testing.T) {
+	// `ssr` must win over `ss` so the link is not cut after two letters.
+	uri := ssrFullURI
+	got := extractURIs("Your key: " + uri)
+	if len(got) != 1 || got[0] != uri {
+		t.Errorf("got %v, want the whole ssr link", got)
+	}
+}
+
 func TestParseURIDispatch(t *testing.T) {
 	wantErr(t, "example.com:443", "missing scheme")
 	wantErr(t, "ftp://example.com:21", "unsupported protocol: ftp")
@@ -61,6 +70,26 @@ func TestParseURIFillsCommonFields(t *testing.T) {
 	}
 	if len(s.Unsupported) != 0 {
 		t.Errorf("unsupported = %v, want none", s.Unsupported)
+	}
+}
+
+func TestParseURISocks5h(t *testing.T) {
+	s := mustParse(t, "socks5h://u:p@h.example.com:1080")
+	if s.Protocol != SOCKS || s.SocksVersion != "5" {
+		t.Fatalf("got protocol=%q version=%q", s.Protocol, s.SocksVersion)
+	}
+	if s.User != "u" || s.Password != "p" || s.Host != "h.example.com" || s.Port != 1080 {
+		t.Errorf("got %+v", s)
+	}
+}
+
+func TestParseURIPlainProxy(t *testing.T) {
+	s := mustParse(t, "proxy.example.com:8080:user:pass")
+	if s.Protocol != HTTP || s.User != "user" {
+		t.Fatalf("got %+v", s)
+	}
+	if s.Host != "proxy.example.com" || s.Port != 8080 || s.Password != "pass" {
+		t.Errorf("got %+v", s)
 	}
 }
 
@@ -282,5 +311,15 @@ func TestQuerySkipsEmptyPairs(t *testing.T) {
 	q := parseQuery(";a=1")
 	if len(q) != 0 {
 		t.Errorf("got %v, want nothing", q)
+	}
+}
+
+func TestParseURIPlainProxyKeepsAtInPassword(t *testing.T) {
+	s, err := ParseURI("user:p@ss@proxy.example.com:8080")
+	if err != nil {
+		t.Fatalf("ParseURI: %v", err)
+	}
+	if s.Protocol != HTTP || s.User != "user" || s.Password != "p@ss" || s.Host != "proxy.example.com" || s.Port != 8080 {
+		t.Fatalf("got %s %q %q %s:%d", s.Protocol, s.User, s.Password, s.Host, s.Port)
 	}
 }

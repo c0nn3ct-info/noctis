@@ -7,10 +7,12 @@ import (
 )
 
 // The scheme set the extractor knows. http/https are deliberately absent: a
-// web link embedded in a payload would be read as a proxy. Longer alternatives
-// precede their prefixes (ssh before ss, wireguard before wg) so the engine does
-// not stop at the shorter match.
-const proxySchemes = `(?:hysteria2|hysteria|vless|vmess|trojan|shadowtls|ssh|anytls|tuic|wireguard|hy2|wg|ss|socks5|socks4a|socks4|socks)`
+// web link embedded in a payload would be read as a proxy. Whole lines that
+// are an HTTP proxy with a login and a port are still taken through
+// plainProxyURI. Longer alternatives precede their prefixes (ssh before ss,
+// ssr before ss, wireguard before wg, socks5h before socks5) so the engine
+// does not stop at the shorter match.
+const proxySchemes = `(?:naive\+https|naive\+quic|hysteria2|hysteria|vless|vmess|trojan|shadowtls|ssh|mierus|anytls|tuic|wireguard|hy2|wg|ssr|ss|socks5h|socks5|socks4a|socks4|socks)`
 
 var (
 	proxyURIRe     = regexp.MustCompile(`(?i)` + proxySchemes + `://[^\s]+`)
@@ -37,6 +39,10 @@ func extractURIs(text string) []string {
 	for _, line := range strings.Split(text, "\n") {
 		trimmed := strings.TrimSpace(strings.TrimRight(line, "\r"))
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if plain, ok := plainProxyURI(trimmed); ok {
+			add(plain)
 			continue
 		}
 		matches := proxyURIRe.FindAllString(trimmed, -1)

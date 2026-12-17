@@ -11,6 +11,11 @@ itself.
   service; nothing runs it otherwise.
 - `sing-box`: the proxy core.
 
+Some servers need another core. xhttp and mKCP run only on `xray`; ShadowsocksR, Snell, Mieru, AmneziaWG and OpenVPN
+run only on `mihomo`, and OpenVPN needs mihomo 1.19.28 or newer. `noctis` looks for `xray` and `mihomo` beside itself,
+in the browser helper's install directory, then on `PATH`; `XRAY_BIN` and `MIHOMO_BIN` point at a binary elsewhere.
+`noctis doctor` lists the cores it found.
+
 ## Install
 
 The installer downloads the latest release, checks it against the release's `SHA256SUMS`, puts the three programs
@@ -24,8 +29,9 @@ curl -fsSL https://noctis.c0nn3ct.info/cli.sh | bash            # macOS, Linux: 
 irm https://noctis.c0nn3ct.info/cli.ps1 | iex                   # Windows: %LOCALAPPDATA%\Programs\noctis
 ```
 
-By hand: unpack the archive and put the directory on your `PATH`, or copy the three files into one directory that is
-on it. To check that an archive was built by the release workflow of this repository:
+By hand: unpack the archive and put the directory on your `PATH`, or copy all of its files into one directory that is
+on it. On Linux and Windows the archive also carries the cronet library that NaïveProxy servers need; keep it next to
+`sing-box`. To check that an archive was built by the release workflow of this repository:
 `gh attestation verify <archive> -R c0nn3ct-info/noctis`.
 
 The binaries are not signed yet. The installer is not affected; on macOS, a copy downloaded with a browser carries
@@ -42,6 +48,7 @@ On Windows, SmartScreen may warn about an unknown publisher, and the UAC prompt 
 
 ```sh
 noctis add 'vless://…'          # store a server; `noctis subs add <url>` for a subscription
+noctis add - < server.ovpn      # a server from a file: OpenVPN .ovpn or WireGuard .conf
 noctis ls                       # the stored servers
 noctis up                       # mode 0: a local proxy listener, Ctrl+C stops it
 noctis run -- curl https://example.com   # mode 1: one command through the proxy

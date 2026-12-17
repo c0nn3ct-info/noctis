@@ -46,9 +46,63 @@ func parseTransport(q query) *Transport {
 		}
 		t.Extra = parseXHTTPExtra(q.get("extra"))
 		return t
+	case "quic":
+		return quicTransport(q.get("quicSecurity"), q.get("key"), q.get("headerType"))
+	case "kcp", "mkcp":
+		return kcpTransport(q.get("seed"), q.get("headerType"), q.get("host"))
 	default:
 		return &Transport{Kind: TransportUnsupported, Type: strings.ToLower(q.get("type"))}
 	}
+}
+
+// quicTransport reads the three options v2ray QUIC carries besides the plain
+// stream: a QUIC-level cipher, a key and a header disguise. No core runs any of
+// them, so a server that sets one stays listed as unsupported rather than being
+// dialled without it. Empty and "none" are the defaults; the first option found,
+// in that order, is the one named.
+func quicTransport(security, key, header string) *Transport {
+	set := func(v string) bool { return v != "" && !strings.EqualFold(v, "none") }
+	switch {
+	case set(security):
+		return &Transport{Kind: TransportUnsupported, Type: "quic+security"}
+	case key != "":
+		return &Transport{Kind: TransportUnsupported, Type: "quic+key"}
+	case set(header):
+		return &Transport{Kind: TransportUnsupported, Type: "quic+header"}
+	}
+	return &Transport{Kind: TransportQUIC}
+}
+
+// KCPHeaderMasks maps mKCP's header disguises to the xray finalmask udp mask
+// that carries each (xray 26.3 dropped kcpSettings.header). "none" has no mask,
+// and the seed's mask comes after the header's: compile/xray.go builds the list
+// and format_xray.go reads it back through this table.
+var KCPHeaderMasks = map[string]string{
+	"srtp":         "header-srtp",
+	"utp":          "header-utp",
+	"wechat-video": "header-wechat",
+	"dtls":         "header-dtls",
+	"wireguard":    "header-wireguard",
+	"dns":          "header-dns",
+}
+
+// kcpTransport reads mKCP's seed, header disguise and, for the dns header, its
+// domain. A header outside KCPHeaderMasks stays listed as unsupported, named
+// after it, rather than being dialled without it. Empty and "none" are the
+// defaults, so neither is stored; the domain means nothing to any other header.
+func kcpTransport(seed, header, domain string) *Transport {
+	h := strings.ToLower(header)
+	if h == "none" {
+		h = ""
+	}
+	if _, known := KCPHeaderMasks[h]; h != "" && !known {
+		return &Transport{Kind: TransportUnsupported, Type: "kcp+" + h}
+	}
+	t := &Transport{Kind: TransportKCP, Seed: seed, HeaderType: h}
+	if h == "dns" {
+		t.Domain = domain
+	}
+	return t
 }
 
 // parseXHTTPExtra reads the xhttp share-link `extra` field: a JSON object with

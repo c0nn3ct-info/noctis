@@ -52,11 +52,7 @@
       "tag": "proxy-out",
       "tls": {
         "enabled": true,
-        "server_name": "t.example",
-        "utls": {
-          "enabled": true,
-          "fingerprint": "chrome"
-        }
+        "server_name": "t.example"
       },
       "type": "tuic",
       "udp_relay_mode": "native",

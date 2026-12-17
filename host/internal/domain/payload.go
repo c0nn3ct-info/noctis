@@ -56,10 +56,12 @@ var formats = []formatParser{
 	{"xray", parseXrayJSON},
 	{"sip008", parseSIP008},
 	{"clash", parseClashYAML},
+	{"wireguard-conf", parseWireGuardConf},
+	{"openvpn-conf", parseOpenVPNPayload},
 }
 
 // SupportedFormats is the list a "no proxy entries" error names.
-const SupportedFormats = "URI list / base64 / sing-box JSON / xray JSON / SIP008 / Clash YAML"
+const SupportedFormats = "URI list / base64 / sing-box JSON / xray JSON / SIP008 / Clash YAML / WireGuard .conf / OpenVPN .ovpn"
 
 // ParsePayload reads a subscription body. It never returns nil: an
 // unrecognised body is an empty payload with Format "".
@@ -68,11 +70,22 @@ func ParsePayload(raw string) *Payload {
 }
 
 func parsePayload(raw string, depth int) *Payload {
+	// A .ovpn that was recognised but cannot be read says why; it is returned
+	// when nothing else matches, instead of an empty "unrecognised" payload.
+	var refused *Payload
 	for _, f := range formats {
-		if p := f.parse(raw); p != nil && len(p.Servers) > 0 {
+		p := f.parse(raw)
+		if p != nil && len(p.Servers) > 0 {
 			p.Format = f.name
 			return finishPayload(p)
 		}
+		if p != nil && f.name == "openvpn-conf" && len(p.Skipped) > 0 {
+			p.Format = f.name
+			refused = p
+		}
+	}
+	if refused != nil {
+		return refused
 	}
 	// Some panels base64-wrap a JSON or YAML document rather than a URI
 	// list; the base64 step above only covers the list case. One retry on the

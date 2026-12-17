@@ -2,6 +2,8 @@ package domain
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -220,6 +222,14 @@ func transportFromV2rayN(net, headerType, host, path string) *Transport {
 		return t
 	case "h2", "http":
 		return &Transport{Kind: TransportHTTP, Path: path, Host: splitList(host)}
+	case "quic":
+		// v2rayN keeps the QUIC security in `host`, the key in `path` and the
+		// header type in `type`.
+		return quicTransport(host, path, headerType)
+	case "kcp", "mkcp":
+		// v2rayN keeps the mKCP header type in `type`, the seed in `path` and
+		// the dns domain in `host`.
+		return kcpTransport(path, headerType, host)
 	default:
 		return &Transport{Kind: TransportUnsupported, Type: strings.ToLower(net)}
 	}
@@ -310,6 +320,89 @@ func parseShadowsocks(uri string) (*Server, error) {
 		s.Plugin, s.PluginOpts, _ = strings.Cut(plugin, ";")
 	}
 	return s, nil
+}
+
+// parseSSR handles the ShadowsocksR share link:
+//
+//	ssr://base64url(host:port:protocol:method:obfs:base64url(password)
+//	                /?obfsparam=b64&protoparam=b64&remarks=b64&group=b64)
+//
+// Padding is optional and the outer base64 may be URL-safe. It mirrors
+// parseSsr in the extension (uri-parsers/ssr.ts), errors included.
+func parseSSR(uri string) (*Server, error) {
+	trimmed := strings.TrimSpace(uri)
+	if len(trimmed) < len("ssr://") || !strings.EqualFold(trimmed[:len("ssr://")], "ssr://") {
+		return nil, parseErr("not an ssr URI")
+	}
+	decoded, ok := TryDecodeBase64(trimmed[len("ssr://"):])
+	if !ok {
+		return nil, parseErr("ShadowsocksR link payload is not valid base64")
+	}
+	// The parameters start at `/?`; `?` never occurs in base64, so this cannot
+	// cut a password written in standard base64, which may hold a `/`.
+	main, rawQuery := decoded, ""
+	if at := strings.Index(decoded, "/?"); at >= 0 {
+		main, rawQuery = decoded[:at], decoded[at+2:]
+	} else {
+		main = strings.TrimSuffix(main, "/")
+	}
+	// The password is base64url, so it never holds colons: the last five colons
+	// are the separators and anything before them is the host (an IPv6 literal
+	// keeps its own colons there).
+	var colons []int
+	for i := len(main) - 1; i >= 0 && len(colons) < 5; i-- {
+		if main[i] == ':' {
+			colons = append(colons, i)
+		}
+	}
+	if len(colons) < 5 {
+		return nil, parseErr("ShadowsocksR link has a malformed payload")
+	}
+	for l, r := 0, len(colons)-1; l < r; l, r = l+1, r-1 {
+		colons[l], colons[r] = colons[r], colons[l]
+	}
+	host := strings.TrimSuffix(strings.TrimPrefix(main[:colons[0]], "["), "]")
+	port, portErr := strconv.Atoi(main[colons[0]+1 : colons[1]])
+	ssrProtocol := main[colons[1]+1 : colons[2]]
+	method := main[colons[2]+1 : colons[3]]
+	obfs := main[colons[3]+1 : colons[4]]
+	passwordRaw := main[colons[4]+1:]
+	if host == "" || portErr != nil || port < 1 || port > 65535 {
+		return nil, parseErr("ShadowsocksR link has an invalid host or port")
+	}
+	if passwordRaw == "" {
+		return nil, parseErr("ShadowsocksR link has no password")
+	}
+	if method == "" || obfs == "" || ssrProtocol == "" {
+		return nil, parseErr("ShadowsocksR link has no cipher, protocol or obfs")
+	}
+	password, ok := TryDecodeBase64(passwordRaw)
+	if !ok {
+		return nil, parseErr("ShadowsocksR link password is not valid base64")
+	}
+	q := parseQuery(rawQuery)
+	decodeParam := func(key string) string {
+		raw := q.get(key)
+		if raw == "" {
+			return ""
+		}
+		value, ok := TryDecodeBase64(raw)
+		if !ok {
+			return ""
+		}
+		return value
+	}
+	name := decodeParam("remarks")
+	if name == "" {
+		name = JoinHostPort(host, port)
+	}
+	return &Server{
+		Protocol: SSR, Name: name, Host: host, Port: port, Raw: trimmed,
+		Password: password, Method: method, Obfs: obfs,
+		SSRProtocol:      ssrProtocol,
+		ObfsParam:        decodeParam("obfsparam"),
+		SSRProtocolParam: decodeParam("protoparam"),
+	}, nil
 }
 
 func parseHysteria2(uri string) (*Server, error) {
@@ -425,6 +518,7 @@ func parseWireGuard(uri string) (*Server, error) {
 			s.Reserved = append(s.Reserved, n)
 		}
 	}
+	s.Amnezia = parseAmneziaQuery(h.q)
 	return s, nil
 }
 
@@ -486,10 +580,12 @@ func parseSSH(uri string) (*Server, error) {
 
 func parseSOCKS(uri string) (*Server, error) {
 	trimmed := strings.TrimSpace(uri)
-	m := regexp.MustCompile(`(?i)^(socks5|socks4a|socks4|socks)://`).FindStringSubmatch(trimmed)
+	m := regexp.MustCompile(`(?i)^(socks5h|socks5|socks4a|socks4|socks)://`).FindStringSubmatch(trimmed)
 	if m == nil {
 		return nil, parseErr("not a socks URI")
 	}
+	// socks5h is curl's spelling of SOCKS5 with names resolved on the proxy
+	// side. It is read as socks5.
 	version := "5"
 	switch strings.ToLower(m[1]) {
 	case "socks4":
@@ -540,4 +636,201 @@ func rewriteScheme(uri, from, to string) string {
 		return to + uri[len(from):]
 	}
 	return uri
+}
+
+// mierusSpec reads one `port` value of a mierus:// link, or the `port-range` of
+// a Clash entry: a single port, or a range written first-last. It returns the
+// first port and, for a range, the range string.
+func mierusSpec(raw string) (port int, rng string, err error) {
+	bad := parseErr("mieru: invalid port %s", raw)
+	first, last, isRange := strings.Cut(raw, "-")
+	digits := func(s string) (int, bool) {
+		n, convErr := strconv.Atoi(s)
+		if convErr != nil || s == "" || strings.TrimLeft(s, "0123456789") != "" || n < 1 || n > 65535 {
+			return 0, false
+		}
+		return n, true
+	}
+	p, ok := digits(first)
+	if !ok {
+		return 0, "", bad
+	}
+	if !isRange {
+		return p, "", nil
+	}
+	l, ok := digits(last)
+	if !ok || p > l {
+		return 0, "", bad
+	}
+	return p, raw, nil
+}
+
+// mieruPortRange reads a Clash entry's `port-range`: a first-last range,
+// written back without leading zeros. Anything else is no range at all, and the
+// entry falls back to its `port`.
+func mieruPortRange(v any) (rng string, first int) {
+	raw, ok := v.(string)
+	if !ok {
+		return "", 0
+	}
+	port, spec, err := mierusSpec(strings.TrimSpace(raw))
+	if err != nil || spec == "" {
+		return "", 0
+	}
+	_, last, _ := strings.Cut(spec, "-")
+	lastPort, _ := strconv.Atoi(last)
+	return fmt.Sprintf("%d-%d", port, lastPort), port
+}
+
+// parseMieru handles the Mieru share link (enfein/mieru, docs/client-install.md):
+//
+//	mierus://username:password@server_address?parameter_list
+//
+// There is no port in the authority: the ports live in the query, as repeated
+// `port` and `protocol` parameters paired by position (`port` may be a range
+// such as 9998-9999). One Noctis server stands for the FIRST pair; further
+// pairs are the same account on other ports and are ignored. `mtu` is dropped,
+// since mihomo's mieru outbound has no field for it. The name is the
+// `#fragment`, else host:port; the profile is not a fallback because it is
+// almost always the literal "default". Mirrors parseMieru in the extension
+// (uri-parsers/mieru.ts), errors included.
+func parseMieru(uri string) (*Server, error) {
+	trimmed := strings.TrimSpace(uri)
+	if len(trimmed) < len("mierus://") || !strings.EqualFold(trimmed[:len("mierus://")], "mierus://") {
+		return nil, parseErr("not a mierus URI")
+	}
+	body, rawFragment, _ := strings.Cut(trimmed, "#")
+	u, err := url.Parse(body)
+	if err != nil {
+		return nil, parseErr("invalid URI: %v", err)
+	}
+	host := u.Hostname()
+	if host == "" {
+		return nil, parseErr("mieru: missing host")
+	}
+	var user, password string
+	if u.User != nil {
+		user = u.User.Username()
+		password, _ = u.User.Password()
+	}
+	if user == "" {
+		return nil, parseErr("mieru: missing username")
+	}
+	if password == "" {
+		return nil, parseErr("mieru: missing password")
+	}
+	q := parseQuery(u.RawQuery)
+	ports, protocols := q["port"], q["protocol"]
+	if len(ports) == 0 || len(protocols) == 0 {
+		return nil, parseErr("mieru: the link has no port and protocol pair")
+	}
+	if len(ports) != len(protocols) {
+		return nil, parseErr("mieru: port and protocol must be given the same number of times")
+	}
+	port, portRange, err := mierusSpec(ports[0])
+	if err != nil {
+		return nil, err
+	}
+	carrier := strings.ToUpper(protocols[0])
+	if carrier != "TCP" && carrier != "UDP" {
+		return nil, parseErr("mieru: unknown protocol %s", protocols[0])
+	}
+	name := cleanFragmentName(rawFragment)
+	if name == "" {
+		name = JoinHostPort(host, port)
+	}
+	return &Server{
+		Protocol: Mieru, Name: name, Host: host, Port: port, Raw: trimmed,
+		User: user, Password: password, MieruTransport: carrier, PortRange: portRange,
+		Multiplexing:  q.get("multiplexing"),
+		HandshakeMode: q.get("handshake-mode"),
+		// Base64 holds `+`, which the query decoder reads as a space; a space
+		// can never be part of base64, so it is put back.
+		TrafficPattern: strings.ReplaceAll(q.get("traffic-pattern"), " ", "+"),
+		Profile:        q.get("profile"),
+	}, nil
+}
+
+// naiveHeaders reads the `extra-headers` parameter of a naive link: URL-encoded
+// `Name: value` lines separated by CRLF. Names keep their case, since a server
+// may match on it; a line with no name or no colon is no header. nil when no
+// line is one.
+func naiveHeaders(raw string) map[string]string {
+	var headers map[string]string
+	for _, line := range strings.Split(raw, "\n") {
+		name, value, ok := strings.Cut(strings.TrimSuffix(line, "\r"), ":")
+		name = strings.TrimSpace(name)
+		if !ok || name == "" {
+			continue
+		}
+		if headers == nil {
+			headers = map[string]string{}
+		}
+		headers[name] = strings.TrimSpace(value)
+	}
+	return headers
+}
+
+// lenientUnescape decodes a percent-encoded login, leaving the text as written
+// when the escaping is malformed: a bare % should cost the escape, not the
+// entry.
+func lenientUnescape(s string) string {
+	if out, err := url.PathUnescape(s); err == nil {
+		return out
+	}
+	return s
+}
+
+// parseNaive handles the NaïveProxy share link (klzgrad/naiveproxy README):
+//
+//	naive+https://user:pass@host:port?extra-headers=...#name
+//
+// `naive+quic://` is the same link over QUIC. The port defaults to 443, as
+// Chromium reads a proxy URI without one. `sni` names the TLS server (the host
+// otherwise); `padding` is accepted and dropped, since cronet always pads. A
+// link that asks to skip the certificate check is kept, flagged unsupported:
+// no core can honour it. Mirrors parseNaive in the extension
+// (uri-parsers/naive.ts), the port default and the bare % included.
+func parseNaive(uri string) (*Server, error) {
+	trimmed := strings.TrimSpace(uri)
+	scheme, rest, found := strings.Cut(trimmed, "://")
+	scheme = strings.ToLower(scheme)
+	if !found || (scheme != "naive+https" && scheme != "naive+quic") {
+		return nil, parseErr("not a naive URI")
+	}
+	// The login is split off by hand: net/url rejects a bare % in it, and the
+	// link should read as it does in the extension.
+	end := strings.IndexAny(rest, "/?#")
+	if end < 0 {
+		end = len(rest)
+	}
+	authority, tail := rest[:end], rest[end:]
+	var login string
+	if at := strings.LastIndex(authority, "@"); at >= 0 {
+		login, authority = authority[:at], authority[at+1:]
+	}
+	hostPort, err := url.Parse("naive://" + authority)
+	if err != nil {
+		return nil, parseErr("invalid URI: %v", err)
+	}
+	if hostPort.Port() == "" {
+		authority = JoinHostPort(hostPort.Hostname(), 443)
+	}
+	h, err := parseHeader("naive://"+authority+tail, "")
+	if err != nil {
+		return nil, err
+	}
+	tls := &Security{Kind: SecurityTLS, ServerName: h.q.get("sni")}
+	if insecure := h.q.get("insecure", "allowInsecure"); insecure == "1" || insecure == "true" {
+		tls.AllowInsecure = true
+	}
+	s := &Server{
+		Protocol: Naive, Name: h.name, Host: h.host, Port: h.port, Raw: trimmed,
+		QUIC: scheme == "naive+quic", Security: tls, ExtraHeaders: naiveHeaders(h.q.get("extra-headers")),
+	}
+	if login != "" {
+		user, password, _ := strings.Cut(login, ":")
+		s.Username, s.Password = lenientUnescape(user), lenientUnescape(password)
+	}
+	return s, nil
 }
