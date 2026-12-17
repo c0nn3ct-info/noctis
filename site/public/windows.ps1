@@ -401,6 +401,10 @@ try {
         Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/SagerNet/sing-box/releases/download/v$singboxVersion/$name.zip" -OutFile $z
         Expand-Archive -Path $z -DestinationPath (Join-Path $tmp 'sb') -Force
         Copy-Item (Join-Path $tmp "sb\$name\sing-box.exe") (Join-Path $stage 'sing-box.exe') -Force
+        # NaïveProxy needs the cronet library beside sing-box.exe: without it the
+        # core starts fine and only fails once a naive server is run.
+        $cronet = Join-Path $tmp "sb\$name\libcronet.dll"
+        if (Test-Path $cronet) { Copy-Item $cronet (Join-Path $stage 'libcronet.dll') -Force }
       }
       'xray' {
         $script:Step = "xray"
@@ -438,6 +442,11 @@ try {
   Copy-Binary (Join-Path $stage 'noctis-host.exe') $hostBin
   foreach ($c in $wantCores) {
     Copy-Binary (Join-Path $stage "$c.exe") (Join-Path $installDir "$c.exe")
+  }
+  # A running core holds its DLL open just as it holds the .exe, so the library
+  # goes through the same stop-and-retry copy.
+  if (Test-Path (Join-Path $stage 'libcronet.dll')) {
+    Copy-Binary (Join-Path $stage 'libcronet.dll') (Join-Path $installDir 'libcronet.dll')
   }
   if ($needGeo) {
     foreach ($dat in @('geoip.dat', 'geosite.dat')) {

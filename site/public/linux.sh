@@ -152,6 +152,11 @@ stage_singbox() {
   curl -fL --progress-bar "https://github.com/SagerNet/sing-box/releases/download/v${v}/${name}.tar.gz" -o "$TMP/sb.tar.gz"
   tar -xzf "$TMP/sb.tar.gz" -C "$TMP"
   cp "$TMP/${name}/sing-box" "$STAGE/sing-box"
+  # NaïveProxy needs the cronet library beside the binary: without it sing-box
+  # starts fine and only fails once a naive server is run. Newer archives carry it.
+  if [[ -f "$TMP/${name}/libcronet.so" ]]; then
+    cp "$TMP/${name}/libcronet.so" "$STAGE/libcronet.so"
+  fi
 }
 stage_xray() {
   STEP="xray"
@@ -199,6 +204,11 @@ install_file "$STAGE/noctis-host" "$HOST_BIN" 0755
 for c in "${WANT_CORES[@]}"; do
   install_file "$STAGE/$c" "$INSTALL_DIR/$c" 0755
 done
+# The library goes in with sing-box, through the same rename, so a running core
+# keeps the mapping it already has and the next spawn gets the matching build.
+if [[ -f "$STAGE/libcronet.so" ]]; then
+  install_file "$STAGE/libcronet.so" "$INSTALL_DIR/libcronet.so" 0755
+fi
 if (( need_geo )); then
   for dat in geoip.dat geosite.dat; do
     install_file "$STAGE/$dat" "$INSTALL_DIR/$dat" 0644

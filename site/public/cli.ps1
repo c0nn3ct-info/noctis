@@ -72,11 +72,16 @@ try {
 
   Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
-  foreach ($f in 'noctis.exe', 'noctis-broker.exe', 'sing-box.exe') {
+  # libcronet.dll is what NaïveProxy needs beside sing-box.exe; it is installed
+  # when the archive has it and its absence is not an error.
+  foreach ($f in 'noctis.exe', 'noctis-broker.exe', 'sing-box.exe', 'libcronet.dll') {
     $src = Join-Path (Join-Path $tmp $name) $f
-    if (-not (Test-Path -LiteralPath $src)) { Fail "the archive has no $f" }
+    if (-not (Test-Path -LiteralPath $src)) {
+      if ($f -eq 'libcronet.dll') { continue }
+      Fail "the archive has no $f"
+    }
     $dst = Join-Path $dir $f
-    # A running exe cannot be overwritten but can be renamed: move it aside,
+    # A running exe (or a DLL it has loaded) cannot be overwritten but can be renamed: move it aside,
     # then remove it at once if nothing holds it, or at the next update if
     # something still does.
     $old = "$dst.old"

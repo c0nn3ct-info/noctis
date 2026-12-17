@@ -70,6 +70,12 @@ for f in noctis noctis-broker sing-box; do
   install -m 0755 "$TMP/$NAME/$f" "$DIR/$f.new"
   mv -f "$DIR/$f.new" "$DIR/$f"
 done
+# NaïveProxy needs the cronet library beside sing-box. Only some archives carry
+# it (not macOS), so a missing one is no reason to stop.
+if [[ -f "$TMP/$NAME/libcronet.so" ]]; then
+  install -m 0755 "$TMP/$NAME/libcronet.so" "$DIR/libcronet.so.new"
+  mv -f "$DIR/libcronet.so.new" "$DIR/libcronet.so"
+fi
 echo "installed into $DIR: $("$DIR/noctis" --version)"
 
 case ":$PATH:" in
