@@ -34,17 +34,14 @@ func (b *builder) mihomo(s *domain.Server) ([]byte, error) {
 		return nil, err
 	}
 	var rules []string
-	switch b.opts.Mode {
-	case domain.RoutingRules:
-		if b.opts.Routing != nil {
-			rules = append(rules, mihomoRules(b.opts.Routing)...)
-		}
-		rules = append(rules, "MATCH,DIRECT")
-	case domain.RoutingDirect:
-		rules = []string{"MATCH,DIRECT"}
-	default:
-		rules = []string{"MATCH," + ProxyTag}
+	if b.opts.Mode == domain.RoutingRules && b.opts.Routing != nil {
+		rules = mihomoRules(b.opts.Routing)
 	}
+	rest := "DIRECT"
+	if b.restProxied() {
+		rest = ProxyTag
+	}
+	rules = append(rules, "MATCH,"+rest)
 	listeners := make([]map[string]any, 0, len(b.opts.Endpoints))
 	for _, e := range b.opts.Endpoints {
 		listeners = append(listeners, map[string]any{"name": e.Tag, "type": string(e.Kind), "listen": e.Listen, "port": e.Port, "udp": true})

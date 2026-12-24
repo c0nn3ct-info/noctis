@@ -1,0 +1,30 @@
+ noctis                                   [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ * The network is held closed                                                          [Connect  ↵] 
+   A whole machine session was cut off, so nothing leaves this computer until it is back            
+   The network opens by itself within a minute · connecting with whole machine takes over now       
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  SUBSCRIPTIONS  │  2 servers                                                                       
+  acme       (2) │    NAME      LATENCY  STATE        PROTOCOL   TRANSPORT                          
+  Manual     (2) │ >  nl-ams-1        -               vless      -                                  
+                 │    jp-tyo-3        -  unsupported  trojan     -                                  
+                 │                                                                                  
+                 │                                                                                  
+                 │                                                                                  
+                 │                                                                                  
+                 │                                                                                  
+                 │                                                                                  
+                 │                                                                                  
+                 │                                                                                  
+                 │                                                                                  
+                 │                                                                                  
+                 │                                                                                  
+                 │                                                                                  
+                 │                                                                                  
+                 │                                                                                  
+                 │                                                                                  
+                 │                                                                                  
+                 │                                                                                  
+                 │                                                                                  
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ↵ connect  f fastest  a add  m reach  / find  r refresh  ? help  q quit                        1/2 

@@ -36,18 +36,6 @@ func TestConnectFocusedGuardEmpty(t *testing.T) {
 	}
 }
 
-func TestStyleCursorRowOffWindow(t *testing.T) {
-	// A cursor scrolled far with a header-only fitted block: the guard holds.
-	m := New(i18n.Default, present.Profile{Plain: true, Glyphs: present.GlyphASCII}).WithSize(80, 12).
-		WithServers(manyServers(40))
-	m.cursor = 39
-	m.top = 39
-	lines := m.styleCursorRow([]string{"only-header"})
-	if len(lines) != 1 {
-		t.Errorf("guard changed the slice length")
-	}
-}
-
 func TestVisibleRowsTiny(t *testing.T) {
 	m := New(i18n.Default, present.Profile{Plain: true}).WithSize(80, 3)
 	if m.visibleRows() != 0 {
@@ -71,14 +59,14 @@ func TestCommandBuildersAreGuarded(t *testing.T) {
 	bare := New(i18n.Default, present.Profile{Plain: true, Glyphs: present.GlyphASCII}).WithSize(80, 24)
 	cases := map[string]tea.Cmd{
 		"copy":        bare.copyCmd("id"),
-		"refresh":     bare.refreshCmd("sub"),
+		"refresh":     bare.refreshCmd("sub", "Sub"),
 		"refreshAll":  bare.refreshAllCmd(),
 		"routing":     bare.setRoutingCmd("rules"),
-		"stop":        bare.stopCmd("id"),
+		"stop":        bare.stopCmd("id", "one"),
 		"reload":      bare.reloadCmd(),
 		"add":         bare.addCmd("vless://x"),
 		"remove":      bare.removeCmd([]string{"id"}),
-		"ping":        bare.pingCmd([]string{"id"}),
+		"ping":        bare.pingCmd(newPingRun([]string{"id"}, false, false)),
 		"export":      bare.exportLogCmd("out.txt"),
 		"profDetail":  bare.profileDetailCmd("p1"),
 		"profRemove":  bare.removeProfileCmd("p1"),
@@ -93,11 +81,11 @@ func TestCommandBuildersAreGuarded(t *testing.T) {
 	svc := bare.WithService(&fakeService{})
 	empty := map[string]tea.Cmd{
 		"copy":       svc.copyCmd(""),
-		"refresh":    svc.refreshCmd(""),
-		"stop":       svc.stopCmd(""),
+		"refresh":    svc.refreshCmd("", ""),
+		"stop":       svc.stopCmd("", ""),
 		"add":        svc.addCmd(""),
 		"remove":     svc.removeCmd(nil),
-		"ping":       svc.pingCmd(nil),
+		"ping":       svc.pingCmd(newPingRun(nil, false, false)),
 		"export":     svc.exportLogCmd(""),
 		"profDetail": svc.profileDetailCmd(""),
 		"profRemove": svc.removeProfileCmd(""),

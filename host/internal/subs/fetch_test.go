@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -39,7 +38,7 @@ func TestFetchReadsServersAndHeaders(t *testing.T) {
 		w.Header().Set("Content-Type", "text/plain")
 		_, _ = w.Write([]byte(linkNL + "\n" + linkDE + "\n"))
 	})
-	res, err := NewClient(nil).Fetch(context.Background(), srv.URL+"/sub", Headers{HWID: "abc-123"})
+	res, err := NewClient().Fetch(context.Background(), srv.URL+"/sub", Headers{HWID: "abc-123"})
 	if err != nil {
 		t.Fatalf("fetch: %v", err)
 	}
@@ -68,7 +67,7 @@ func TestFetchHappRoutingHeaderWins(t *testing.T) {
 		_, _ = w.Write([]byte(`{"outbounds":[{"type":"trojan","tag":"de","server":"de.example","server_port":443,"password":"pw"}],
 		  "route":{"rules":[{"outbound":"direct","domain":["body.example"]}]}}`))
 	})
-	res, err := NewClient(nil).Fetch(context.Background(), srv.URL, Headers{})
+	res, err := NewClient().Fetch(context.Background(), srv.URL, Headers{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +82,7 @@ func TestFetchHappRoutingHeaderWins(t *testing.T) {
 		_, _ = w.Write([]byte(`{"outbounds":[{"type":"trojan","tag":"de","server":"de.example","server_port":443,"password":"pw"}],
 		  "route":{"rules":[{"outbound":"direct","domain":["body.example"]}]}}`))
 	})
-	res, err = NewClient(nil).Fetch(context.Background(), plain.URL, Headers{})
+	res, err = NewClient().Fetch(context.Background(), plain.URL, Headers{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +107,7 @@ func TestFetchHTTPErrors(t *testing.T) {
 			w.WriteHeader(403)
 		}
 	})
-	c := NewClient(nil)
+	c := NewClient()
 	var he *HTTPError
 	_, err := c.Fetch(context.Background(), srv.URL+"/forbidden", Headers{})
 	if !errors.As(err, &he) || he.Status != 403 || he.RetryAfter != 0 || he.Error() != "HTTP 403" {
@@ -154,7 +153,7 @@ func TestFetchNoServers(t *testing.T) {
 			_, _ = w.Write([]byte("<html>login</html>"))
 		}
 	})
-	c := NewClient(nil)
+	c := NewClient()
 	cases := map[string]string{
 		"/limit": "device_limit", "/limit-header": "device_limit", "/not-supported": "hwid_not_supported",
 		"/app": "no_servers", "/placeholder": "placeholder", "/html": "unrecognised",
@@ -185,7 +184,7 @@ func TestFetchNoServers(t *testing.T) {
 }
 
 func TestFetchRejectsBadURLs(t *testing.T) {
-	c := NewClient(nil)
+	c := NewClient()
 	for _, u := range []string{"", "ftp://x", "example.com/sub", "http://", "://x"} {
 		if _, err := c.Fetch(context.Background(), u, Headers{}); !errors.Is(err, ErrScheme) {
 			t.Errorf("%q: err = %v", u, err)
@@ -200,7 +199,7 @@ func TestFetchBodyLimit(t *testing.T) {
 	srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(strings.Repeat("x", 100)))
 	})
-	if _, err := NewClient(nil).Fetch(context.Background(), srv.URL, Headers{}); !errors.Is(err, ErrTooLarge) {
+	if _, err := NewClient().Fetch(context.Background(), srv.URL, Headers{}); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -226,7 +225,7 @@ func TestFetchRedirects(t *testing.T) {
 			_, _ = w.Write([]byte(linkNL))
 		}
 	})
-	c := NewClient(nil)
+	c := NewClient()
 	if _, err := c.Fetch(context.Background(), srv.URL+"/loop", Headers{}); err == nil || !strings.Contains(err.Error(), ErrRedirects.Error()) {
 		t.Errorf("loop: err = %v", err)
 	}
@@ -256,14 +255,14 @@ func TestFetchTimeoutAndCancel(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	if _, err := NewClient(nil).Fetch(ctx, srv.URL, Headers{}); err == nil {
+	if _, err := NewClient().Fetch(ctx, srv.URL, Headers{}); err == nil {
 		t.Error("want a deadline error")
 	}
 	// Without a deadline on the context, the client applies its own.
 	old := Timeout
 	Timeout = 50 * time.Millisecond
 	t.Cleanup(func() { Timeout = old })
-	if _, err := NewClient(nil).Fetch(context.Background(), srv.URL, Headers{}); err == nil {
+	if _, err := NewClient().Fetch(context.Background(), srv.URL, Headers{}); err == nil {
 		t.Error("want the client's own timeout")
 	}
 }
@@ -274,20 +273,8 @@ func TestFetchReadFailure(t *testing.T) {
 		w.Header().Set("Content-Length", "1000")
 		_, _ = w.Write([]byte("short"))
 	})
-	if _, err := NewClient(nil).Fetch(context.Background(), srv.URL, Headers{}); err == nil || !strings.Contains(err.Error(), "read body") {
+	if _, err := NewClient().Fetch(context.Background(), srv.URL, Headers{}); err == nil || !strings.Contains(err.Error(), "read body") {
 		t.Errorf("err = %v", err)
-	}
-}
-
-func TestCustomDialer(t *testing.T) {
-	called := false
-	srv := serve(t, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(linkNL)) })
-	c := NewClient(func(ctx context.Context, network, addr string) (net.Conn, error) {
-		called = true
-		return (&net.Dialer{}).DialContext(ctx, network, addr)
-	})
-	if _, err := c.Fetch(context.Background(), srv.URL, Headers{}); err != nil || !called {
-		t.Errorf("err %v called %v", err, called)
 	}
 }
 
@@ -319,7 +306,7 @@ func TestRequestConstructionFailure(t *testing.T) {
 		return nil, errors.New("seam")
 	}
 	t.Cleanup(func() { newRequest = old })
-	if _, err := NewClient(nil).Fetch(context.Background(), "https://example.com/sub", Headers{}); err == nil || err.Error() != "seam" {
+	if _, err := NewClient().Fetch(context.Background(), "https://example.com/sub", Headers{}); err == nil || err.Error() != "seam" {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -328,5 +315,22 @@ func TestReadDirect(t *testing.T) {
 	res, err := Read(&Response{Status: 200, Header: http.Header{}, Body: linkNL}, "id")
 	if err != nil || len(res.Payload.Servers) != 1 || res.Payload.Servers[0].Protocol != domain.VLESS {
 		t.Errorf("got %v %v", res, err)
+	}
+}
+
+// A subscription's address is its password, and net/http puts it in every error.
+func TestTransportErrorsDoNotCarryTheAddress(t *testing.T) {
+	gone := httptest.NewServer(http.NotFoundHandler())
+	addr := gone.URL + "/sub/s3cret-token?key=abc"
+	gone.Close()
+	_, err := NewClient().Fetch(context.Background(), addr, Headers{})
+	if err == nil {
+		t.Fatal("fetched from a closed server")
+	}
+	if strings.Contains(err.Error(), "s3cret-token") || strings.Contains(err.Error(), "key=abc") {
+		t.Errorf("the address is in the error: %v", err)
+	}
+	if err.Error() == "" {
+		t.Error("nothing is left to say what went wrong")
 	}
 }

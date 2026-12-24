@@ -1,0 +1,24 @@
+ Add to the rules                                                               
+                                                                                
+ site: example.com 10.0.0.1                                                     
+                                                                                
+ "10.0.0.1" is an address in numbers. Rules go by the names of sites.           
+                                                                                
+                                                                                
+ * through the server     directly     blocked                                  
+ Tab changes where it goes                                                      
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+ [Cancel  esc]   [Add  Enter]                                                   

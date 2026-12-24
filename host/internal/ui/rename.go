@@ -14,7 +14,7 @@ func (m Model) renderRename() string {
 	var lines []string
 	lines = append(lines, " "+m.cat.T(titleKey, "name", present.Line(m.renameID)))
 	lines = append(lines, "")
-	lines = append(lines, " "+m.cat.T(promptKey)+m.renameInput.view(m.width-4, nil))
+	lines = append(lines, " "+m.cat.T(promptKey)+m.renameInput.view(m.width-2-present.Width(m.cat.T(promptKey))))
 	if m.renameErr {
 		lines = append(lines, "")
 		lines = append(lines, " "+m.cat.T(invalidKey))

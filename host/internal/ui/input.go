@@ -5,6 +5,7 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/rivo/uniseg"
 
 	"noctis/internal/present"
@@ -21,9 +22,11 @@ import (
 // cannot repair by pressing backspace again, because each press breaks it
 // further.
 //
-// The cursor is drawn, not implied: a "|" at the insertion point, in the accent
-// colour where there is colour. That is one mark in both renderers, so the flat
-// frame and the coloured one carry the same text.
+// The cursor is the terminal's own, put at the insertion point (§5.6). A drawn
+// mark looks the same and is not: a screen magnifier follows the real cursor, a
+// screen reader reads from it, and an input method opens its candidates there. A
+// field therefore leaves an invisible marker where the cursor belongs, whatever
+// box it is drawn into, and the frame gives the marker's place to the terminal.
 
 // input is an editable single-line value.
 type input struct {
@@ -35,7 +38,7 @@ type input struct {
 // newInput starts a field with its value and the cursor at the end, where an
 // editor is expected to resume.
 func newInput(value string, masked bool) input {
-	value = present.Line(value)
+	value = fieldText(value)
 	return input{value: value, cursor: len([]rune(value)), masked: masked}
 }
 
@@ -113,9 +116,10 @@ func (in input) key(k tea.KeyPressMsg) (input, bool) {
 		in.value = string(runes[:in.cursor])
 		return in, true
 	}
-	// A printable key inserts at the cursor. present.Line keeps a pasted control
-	// sequence out of the value (§5.12).
-	if k.Text != "" && k.Mod == 0 {
+	// A printable key inserts at the cursor. Shift is part of typing it, and so
+	// are the locks: a terminal reports a capital letter with the key that made
+	// it one.
+	if k.Text != "" && k.Mod&(tea.ModCtrl|tea.ModAlt|tea.ModMeta|tea.ModSuper|tea.ModHyper) == 0 {
 		return in.insert(k.Text)
 	}
 	return in, false
@@ -142,10 +146,9 @@ func (in input) paste(text string) (input, bool) {
 	return in.insert(strings.Join(strings.Fields(text), " "))
 }
 
-// insert puts text in at the cursor, as typing it would. present.Line keeps a
-// control sequence out of the value (§5.12).
+// insert puts text in at the cursor, as typing it would.
 func (in input) insert(text string) (input, bool) {
-	text = present.Line(text)
+	text = fieldText(text)
 	if text == "" {
 		return in, false
 	}
@@ -157,17 +160,31 @@ func (in input) insert(text string) (input, bool) {
 	return in, true
 }
 
-// cursorMark is the drawn insertion point.
-const cursorMark = "|"
+// cursorMark is where a field wants the cursor: characters with no width in any
+// of the libraries that measure a frame. fieldText keeps them out of a value, so
+// the only marker in a field is the field's own.
+const cursorMark = "\u2060\u2063\u2060"
+
+// fieldText is text as a field holds it: one line, no control sequences (§5.12),
+// and none of the invisible separator the cursor's marker is made of.
+func fieldText(s string) string { return strings.ReplaceAll(present.Line(s), "\u2063", "") }
+
+// takeCursor finds the cursor's marker in a drawn frame, takes it out, and says
+// where it was. ok is false for a frame with no field open.
+func takeCursor(frame string) (clean string, x, y int, ok bool) {
+	at := strings.Index(frame, cursorMark)
+	if at < 0 {
+		return frame, 0, 0, false
+	}
+	before := frame[:at]
+	line := before[strings.LastIndexByte(before, '\n')+1:]
+	return strings.ReplaceAll(frame, cursorMark, ""), lipgloss.Width(line), strings.Count(before, "\n"), true
+}
 
 // view renders the field to at most w columns, scrolled so the cursor stays in
-// sight. render, when given, paints the cursor mark.
-func (in input) view(w int, render func(string) string) string {
-	shown := in.shown()
-	if render == nil {
-		render = func(s string) string { return s }
-	}
-	runes := []rune(shown)
+// sight. One column is kept for the cursor to stand in after the last character.
+func (in input) view(w int) string {
+	runes := []rune(in.shown())
 	cursor := in.cursor
 	if cursor > len(runes) {
 		cursor = len(runes)
@@ -188,7 +205,7 @@ func (in input) view(w int, render func(string) string) string {
 			right = string(rr[:len(rr)-1])
 		}
 	}
-	return left + render(cursorMark) + right
+	return left + cursorMark + right
 }
 
 // shown is the value as drawn: stars for a masked field, so a credential is not

@@ -195,6 +195,9 @@ func fakeTUN(t *testing.T, pf *cmdPF, core func() tun.Capture) *[]string {
 	oldPin := tunPinGateway
 	t.Cleanup(func() { tunPinGateway = oldPin })
 	tunPinGateway = func() (tun.PinFunc, tun.UnpinFunc) { return nil, nil }
+	oldGatewayRoute := tunGatewayRoute
+	t.Cleanup(func() { tunGatewayRoute = oldGatewayRoute })
+	tunGatewayRoute = func() (tun.FindGatewayRouteFunc, tun.RestoreGatewayRouteFunc) { return nil, nil }
 	// The real override would write this machine's dynamic store.
 	oldOverride := tunDNSOverride
 	t.Cleanup(func() { tunDNSOverride = oldOverride })
@@ -464,7 +467,12 @@ func TestServeWiresTheFlushAndTheResolverReader(t *testing.T) {
 			return []netip.Addr{netip.MustParseAddr("10.50.0.1")}, nil
 		}
 	}
-	pins := 0
+	pins, finds, restored := 0, 0, []tun.GatewayRoute{}
+	gwRoute := tun.GatewayRoute{Address: "10.50.0.1", Interface: "en0"}
+	tunGatewayRoute = func() (tun.FindGatewayRouteFunc, tun.RestoreGatewayRouteFunc) {
+		return func([]netip.Addr) (*tun.GatewayRoute, error) { mu.Lock(); finds++; mu.Unlock(); return &gwRoute, nil },
+			func(r tun.GatewayRoute) error { mu.Lock(); restored = append(restored, r); mu.Unlock(); return nil }
+	}
 	tunPinGateway = func() (tun.PinFunc, tun.UnpinFunc) {
 		return func([]netip.Addr) (*tun.ScopedRoute, error) { mu.Lock(); pins++; mu.Unlock(); return nil, nil },
 			func(tun.ScopedRoute) error { return nil }
@@ -507,6 +515,10 @@ func TestServeWiresTheFlushAndTheResolverReader(t *testing.T) {
 		t.Fatalf("the resolvers were read %d times for one capture, want 1", reads)
 	}
 	_ = pins // the fake core cannot start, so the pin (which follows the start) is not reached
+	// The system's route is read before the start and put back by the rollback.
+	if finds != 1 || len(restored) != 1 || restored[0] != gwRoute {
+		t.Errorf("the gateway's route was read %d times and put back as %v", finds, restored)
+	}
 }
 
 // A recovery that fails at boot is retried on its own. On the first real

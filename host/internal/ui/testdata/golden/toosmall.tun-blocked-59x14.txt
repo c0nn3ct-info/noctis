@@ -1,7 +1,7 @@
-Traffic blocked · ↵ retry · R restore · q quit             
+Traffic blocked - Enter retry - R restore - q quit         
                                                            
-Required: at least 60 × 14                                 
-Current:  59 × 14                                          
+Required: at least 60 x 14                                 
+Current:  59 x 14                                          
                                                            
                                                            
                                                            

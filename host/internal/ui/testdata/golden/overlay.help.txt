@@ -1,24 +1,24 @@
  Keys & mouse                                                                   
                                                                                 
- SERVERS                                                                        
-   ↑↓ / jk       move the cursor                                                
-   home/end      first / last · g G · pgup pgdn                                 
-   ↵             connect / switch to the focused server                         
-   tab / ←→      move between the subscriptions and servers panes               
-   m             choose system mode (0 listener, 2 system proxy)                
-   x             disconnect                                                     
-   o             server details                                                 
-   a             add links or a subscription · paste works too                  
-   e             edit the focused server                                        
-   p / P         ping the server / all shown                                    
-   r / R         refresh this subscription / all subscriptions                  
-   y             copy this server's share link (needs clipboard on)             
-   d             remove server · subscription (left pane or palette)            
-   u             put back the last removal                                      
-   /             filter by name                                                 
+ Connection                                                                     
+   Enter        connect to the server, or switch to it                          
+   x            disconnect, or stop connecting                                  
+   m            choose what goes through the server                             
+   c            copy the proxy address - again: HTTP, shell commands            
+   t            test whether traffic gets through the server                    
+   f            check the list and move to the fastest server                   
                                                                                 
- EVERYWHERE                                                                     
-   1-6           switch screen                                                  
-   ctrl+p        command palette                                                
-   ?             this help                                                      
- ↑↓ scroll · any other key closes                                               
+ Servers                                                                        
+   a            add a subscription or share links; pasting works too            
+   /            find servers by name, country or protocol                       
+   s            sort by latency - back to the original order                    
+   p / P        check this server - every server listed                         
+   o            everything known about the row                                  
+   e            edit the server, or the subscription in the left pane           
+   d            remove the server, or the subscription in the left pane         
+   u            put the last removed servers back                               
+   y            copy the share link (allowed in Settings first)                 
+                                                                                
+ Subscriptions                                                                  
+   tab / arrows move between the subscriptions and the servers                  
+ arrows scroll - any other key closes                                           

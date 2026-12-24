@@ -1,0 +1,24 @@
+  [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
+------------------------------------------------------------
+ * Not connected                           [Connect  Enter] 
+   Local proxy, by the rules of "default"                   
+   f finds the fastest server in this list                  
+------------------------------------------------------------
+ < acme > 1/2 - 1 of 2 servers found - 1 more in other lists
+   NAME      LATENCY  STATE        PROTOCOL   TRANSPORT     
+>  nl-ams-1        -               vless      -             
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+------------------------------------------------------------
+ /v  Enter connect  f fastest  a add  ? help  q quit    1/1 

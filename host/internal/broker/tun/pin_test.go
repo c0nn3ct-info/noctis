@@ -251,6 +251,50 @@ func TestGatewayPinNeedsTheRouteToBeThere(t *testing.T) {
 	}
 }
 
+// unreadableAfterAdd is f with a route that cannot be read back once an add was
+// made: the lookup before the add works, the one after it does not run.
+func unreadableAfterAdd(f *fakeRoute) Runner {
+	added := false
+	return func(ctx context.Context, in string, args ...string) (string, string, error) {
+		if len(args) > 1 && args[1] == "add" {
+			added = true
+		}
+		if added && len(args) > 2 && args[1] == "get" && args[2] == "-ifscope" {
+			return "", "", fmt.Errorf("fork/exec /sbin/route: resource temporarily unavailable")
+		}
+		return f.run(ctx, in, args...)
+	}
+}
+
+// An add that route(8) accepted and that could not be read back is a route of
+// ours all the same: it comes back with the error, so that it is journalled and
+// taken away. One that route(8) refused is not, and neither is one that was there.
+func TestGatewayPinReturnsARouteItCouldNotCheck(t *testing.T) {
+	f := newFakeRoute(&events{})
+	pin, unpin := GatewayPin(unreadableAfterAdd(f))
+	got, err := pin(addrs(t, "10.50.0.1"))
+	if err == nil || !strings.Contains(err.Error(), "could not be checked") {
+		t.Fatalf("err = %v", err)
+	}
+	if got == nil || *got != (ScopedRoute{Address: "10.50.0.1", Interface: "en0", Added: true}) {
+		t.Fatalf("the added route was not returned: %+v", got)
+	}
+	if err := unpin(*got); err != nil || f.has("10.50.0.1", "en0") {
+		t.Fatalf("unpin: %v, still there %v", err, f.has("10.50.0.1", "en0"))
+	}
+	for name, edit := range map[string]func(*fakeRoute){
+		"refused": func(f *fakeRoute) { f.failAdd = true },
+		"exists":  func(f *fakeRoute) { f.raceExists = true },
+	} {
+		f := newFakeRoute(&events{})
+		edit(f)
+		pin, _ := GatewayPin(unreadableAfterAdd(f))
+		if got, err := pin(addrs(t, "10.50.0.1")); got != nil || err == nil {
+			t.Errorf("%s: %+v %v", name, got, err)
+		}
+	}
+}
+
 // A route for the gateway scoped to its interface that is already there is not
 // ours, whoever made it (macOS's own IPMonitor installs one on some networks):
 // it is not journalled as added and not deleted, ever.
@@ -704,6 +748,27 @@ func TestManagerOnlyJournalsWhatItAdded(t *testing.T) {
 		}
 		if journalledPin(t, r) != nil || !strings.Contains(r.reports(), "Network is unreachable") {
 			t.Fatalf("pin %+v, reports %q", journalledPin(t, r), r.reports())
+		}
+	})
+	// One that was added and could not be read back is reported and journalled, so
+	// the stop takes it away.
+	t.Run("added and not checked", func(t *testing.T) {
+		f := newFakeRoute(&events{})
+		r := newRig(t, "", func(c *ManagerConfig) {
+			pinning(f)(c)
+			c.PinGateway, c.UnpinGateway = GatewayPin(unreadableAfterAdd(f))
+		})
+		if info := r.start(); info.Phase != privileged.PhaseActive {
+			t.Fatalf("%+v", info)
+		}
+		if p := journalledPin(t, r); p == nil || *p != gwPin || !strings.Contains(r.reports(), "is not confirmed") {
+			t.Fatalf("pin %+v, reports %q", p, r.reports())
+		}
+		if err := r.m.Stop(scope); err != nil {
+			t.Fatal(err)
+		}
+		if f.has("10.50.0.1", "en0") {
+			t.Fatal("the stop left the route")
 		}
 	})
 	t.Run("delete refused at the stop", func(t *testing.T) {

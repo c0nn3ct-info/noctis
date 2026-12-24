@@ -40,7 +40,7 @@ func (f *fakeService) TUNWatched() (app.TUNWatch, bool) { return f.watchedTUN, f
 func modeThree(t *testing.T, prof present.Profile) (Model, *fakeService) {
 	t.Helper()
 	svc := &fakeService{tunOK: true}
-	m := base(prof, 80, 24).WithService(svc)
+	m := base(prof, 80, 24).WithService(svc).WithConfig(noTest)
 	c := newFakeConn("nl-ams-1")
 	c.meta.Mode, c.meta.ID, c.meta.ServerID = 3, "sess-3", "aaaa1111"
 	next, cmd := m.Update(connectedMsg{conn: c})
@@ -87,7 +87,7 @@ func TestBlockedPhaseShowsRetryRestore(t *testing.T) {
 		t.Errorf("re-armed since %d, want 2", got)
 	}
 	frame := m.render()
-	for _, want := range []string{"Traffic is blocked: the capture stopped.", "[Retry  ↵]", "[Restore network  R]"} {
+	for _, want := range []string{"Traffic is blocked: the capture stopped.", "[Retry  Enter]", "[Restore network  R]"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("blocked frame lacks %q:\n%s", want, frame)
 		}
@@ -220,7 +220,7 @@ func TestRestoreFailedIsVisible(t *testing.T) {
 	next, _ := m.Update(cmd())
 	m = next.(Model)
 	frame := m.render()
-	for _, want := range []string{"Restore failed — the filter is still up.", "noctis recover", "the anchor would not flush"} {
+	for _, want := range []string{"Restore failed - the filter is still up.", "noctis recover", "the anchor would not flush"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("restore-failed frame lacks %q:\n%s", want, frame)
 		}
@@ -296,7 +296,7 @@ func TestWatchFollowsItsSession(t *testing.T) {
 	}
 	// A mode-0 session arms nothing.
 	svc2 := &fakeService{}
-	m2 := base(plainASCII, 80, 24).WithService(svc2)
+	m2 := base(plainASCII, 80, 24).WithService(svc2).WithConfig(noTest)
 	plain := newFakeConn("x")
 	plain.events <- ConnEvent{Log: "up"}
 	_, cmd = m2.Update(connectedMsg{conn: plain})
@@ -337,7 +337,7 @@ func TestBlockedRich(t *testing.T) {
 	// Recovering is yellow, not red: a wait, not a fault.
 	r, _ := modeThree(t, richDark)
 	r, _ = phase(r, privileged.PhaseRecovering, 2)
-	if got := r.richStatus(); got != r.rs.yellow.Render("▪ "+"nl-ams-1 · reconnecting…") {
-		t.Errorf("recovering rich status = %q", got)
+	if c := r.connCard(); c.tone != toneBusy || c.title != "nl-ams-1 · reconnecting…" {
+		t.Errorf("recovering card = %+v", c)
 	}
 }

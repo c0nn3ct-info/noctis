@@ -11,7 +11,7 @@ import (
 )
 
 func helpModel() tea.Model {
-	return tea.Model(New(i18n.Default, present.Profile{Plain: true, Glyphs: present.GlyphASCII}).WithSize(80, 26))
+	return tea.Model(New(i18n.Default, present.Profile{Plain: true, Glyphs: present.GlyphASCII}).WithSize(80, 44))
 }
 
 func TestHelpOpensAndCloses(t *testing.T) {
@@ -21,7 +21,7 @@ func TestHelpOpensAndCloses(t *testing.T) {
 		t.Fatal("? did not open help")
 	}
 	out := m.(Model).render()
-	for _, want := range []string{"Keys & mouse", "SERVERS", "EVERYWHERE", "switch screen", "ping", "any key closes"} {
+	for _, want := range []string{"Keys & mouse", "Servers", "Everywhere", "switch screen", "check this server", "any key closes"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("help missing %q:\n%s", want, out)
 		}
@@ -69,10 +69,10 @@ func TestHelpScreenSpecific(t *testing.T) {
 	m, _ = m.Update(keyPress("3")) // Traffic: no screen keys
 	m, _ = m.Update(keyPress("?"))
 	out := m.(Model).render()
-	if strings.Contains(out, "TRAFFIC") {
+	if strings.Contains(out, "Traffic\n") {
 		t.Errorf("traffic help showed a screen section:\n%s", out)
 	}
-	if !strings.Contains(out, "EVERYWHERE") {
+	if !strings.Contains(out, "Everywhere") {
 		t.Errorf("everywhere section missing:\n%s", out)
 	}
 }
@@ -82,17 +82,17 @@ func TestHelpScrolls(t *testing.T) {
 	m := tea.Model(New(i18n.Default, present.Profile{Plain: true, Glyphs: present.GlyphASCII}).WithSize(80, 16))
 	m, _ = m.Update(keyPress("?"))
 	first := m.(Model).render()
-	if !strings.Contains(first, "↑↓ scroll") {
+	if !strings.Contains(first, "arrows scroll") {
 		t.Fatalf("a clipped reference did not offer to scroll:\n%s", first)
 	}
-	if strings.Contains(first, "EVERYWHERE") {
+	if strings.Contains(first, "Everywhere") {
 		t.Errorf("the whole reference fitted after all:\n%s", first)
 	}
 	for i := 0; i < 40; i++ {
 		m, _ = m.Update(keyPress("j"))
 	}
 	end := m.(Model).render()
-	if !strings.Contains(end, "EVERYWHERE") {
+	if !strings.Contains(end, "Everywhere") {
 		t.Errorf("scrolling did not reach the end:\n%s", end)
 	}
 	if m.(Model).showHelp == false {

@@ -127,6 +127,11 @@ type ManagerConfig struct {
 	// runs wherever a capture ends, for the route the journal names, so a route a
 	// crashed broker left is removed by the next one.
 	UnpinGateway UnpinFunc
+	// FindGatewayRoute reads, before a capture starts, the system's own route to the
+	// default gateway that the capture is about to replace (see GatewayRoute); nil
+	// reads none. RestoreGatewayRoute puts it back once the capture is gone.
+	FindGatewayRoute    FindGatewayRouteFunc
+	RestoreGatewayRoute RestoreGatewayRouteFunc
 	// ReplyRule adds the policy rule a reverse-path filter needs to find the
 	// capture's IPv6 replies (see NewReplyRule); nil does nothing (macOS). It
 	// runs wherever PinGateway does, after the capture is up; a failure is
@@ -476,6 +481,7 @@ func (m *Manager) fresh(scope, session string, spec privileged.TUNSpec) (privile
 	// keys on the session id, which is.
 	rec := &Record{Session: session, Boot: m.bootID(), OwnerUID: -1, Upstream: spec.Upstream, Gateway: gw, GatewayPort: gw.Port, Spec: spec,
 		Gen: m.nextGen()}
+	m.noteGatewayRoute(rec, rs)
 	// A record that may not be on disk is not acted on: nothing is touched.
 	if err := m.advance(rec, Preparing); err != nil {
 		return privileged.TUNInfo{}, err
@@ -582,6 +588,13 @@ func (m *Manager) resume(scope string, spec privileged.TUNSpec) (privileged.TUNI
 	// not start on top of them.
 	if err := m.cleanRoutes(); err != nil {
 		return privileged.TUNInfo{}, m.stayBlocked(err)
+	}
+	// On another network by now there is another route to put back.
+	if m.noteGatewayRoute(&rec, rs) {
+		if err := m.advance(&rec, Blocked); err != nil {
+			return privileged.TUNInfo{}, m.stayBlocked(err)
+		}
+		m.rec.GatewayRoute = rec.GatewayRoute
 	}
 	c := m.cfg.NewCapture()
 	iface, err := c.Start(cfg)
@@ -891,10 +904,14 @@ func (m *Manager) pinGateway(rec *Record, rs []netip.Addr) {
 		return
 	}
 	p, err := m.cfg.PinGateway(rs)
-	if err != nil {
+	switch {
+	case err != nil && p != nil:
+		m.cfg.Report(fmt.Errorf("the pin of the default gateway is not confirmed: %w", err))
+	case err != nil:
 		m.cfg.Report(fmt.Errorf("the default gateway was not pinned to its interface: %w", err))
-		return
 	}
+	// A route that came with an error is there, or may be, and goes into the
+	// journal too: every path that ends the capture removes what is named there.
 	rec.Pin = p
 }
 
@@ -919,6 +936,40 @@ func (m *Manager) unpinGateway(rec *Record) {
 			// Kept in the record: the next teardown or recovery tries again.
 			rec.StalePins = append(rec.StalePins, p)
 		}
+	}
+}
+
+// noteGatewayRoute puts the system's route to the default gateway into rec before a
+// capture that routes rs replaces it, and says whether rec changed. A route that is
+// not there now leaves the record as it was: the capture before this one may have
+// replaced it. A failure is reported and the capture goes on.
+func (m *Manager) noteGatewayRoute(rec *Record, rs []netip.Addr) bool {
+	if m.cfg.FindGatewayRoute == nil {
+		return false
+	}
+	r, err := m.cfg.FindGatewayRoute(rs)
+	if err != nil {
+		m.cfg.Report(fmt.Errorf("the system's route to the default gateway was not read and will not be put back after the capture: %w", err))
+	}
+	if r == nil || rec.GatewayRoute != nil && *rec.GatewayRoute == *r {
+		return false
+	}
+	rec.GatewayRoute = r
+	return true
+}
+
+// restoreGatewayRoute puts the system's route to the default gateway back once the
+// capture's own is gone. A route that will not go back is reported, with the command
+// that adds it, but does not hold the machine: on most networks the subnet's route
+// covers for it.
+func (m *Manager) restoreGatewayRoute(rec *Record) {
+	if rec.GatewayRoute == nil || m.cfg.RestoreGatewayRoute == nil {
+		return
+	}
+	r := *rec.GatewayRoute
+	if err := m.cfg.RestoreGatewayRoute(r); err != nil {
+		m.cfg.Report(fmt.Errorf("the system's route to the default gateway %s was not put back (route -n add -net %s/32 -interface %s -cloning adds it): %w",
+			r.Address, r.Address, r.Interface, err))
 	}
 }
 
@@ -1067,6 +1118,7 @@ func (m *Manager) teardown(rec *Record, c Capture) error {
 		if err := m.routeLeft(rec.Interface); err != nil {
 			return err
 		}
+		m.restoreGatewayRoute(rec)
 		m.clearCaptureDevice()
 		// The capture is gone and the filter still holds: the system's DNS goes
 		// back before the anchor is flushed, never after, so no lookup runs
@@ -1083,6 +1135,7 @@ func (m *Manager) teardown(rec *Record, c Capture) error {
 		if err := m.cleanRoutes(); err != nil {
 			return err
 		}
+		m.restoreGatewayRoute(rec)
 		m.clearCaptureDevice()
 		if err := m.restoreDNS(rec); err != nil {
 			return err

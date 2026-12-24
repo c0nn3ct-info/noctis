@@ -115,7 +115,7 @@ func TestPlainRouting(t *testing.T) {
 func TestPlainSessionsAndRecover(t *testing.T) {
 	sandbox(t)
 	out := script(t, "3", "4", "q")
-	if !strings.Contains(out, "No sessions observed") {
+	if !strings.Contains(out, "Nothing is connected") {
 		t.Errorf("sessions:\n%s", out)
 	}
 	if !strings.Contains(out, "Nothing to recover") {
@@ -213,9 +213,16 @@ func TestPlainRoutesSelect(t *testing.T) {
 	if _, errw, code := exec(t, "profiles", "create", "work"); code != exitOK {
 		t.Fatalf("create: %s", errw)
 	}
+	// Rules are not offered as a choice made while there are none in use.
+	if out := script(t, "2", "2", "2", "", "q"); !strings.Contains(out, "No profile is in use") || strings.Contains(out, "routing: rules") {
+		t.Errorf("rules with no profile:\n%s", out)
+	}
 	out := script(t, "2", "1", "1", "", "q")
 	if !strings.Contains(out, "Now using") {
 		t.Errorf("profile select:\n%s", out)
+	}
+	if out := script(t, "2", "2", "2", "", "q"); !strings.Contains(out, "routing: rules") {
+		t.Errorf("rules with a profile:\n%s", out)
 	}
 	// Backing out of a pick changes nothing.
 	out = script(t, "2", "1", "", "", "q")
@@ -250,7 +257,7 @@ func TestPlainBacksOutOfEverything(t *testing.T) {
 		}
 	}
 	// A pick with nothing to pick says so.
-	if out := script(t, "3", "q"); !strings.Contains(out, "No sessions observed") {
+	if out := script(t, "3", "q"); !strings.Contains(out, "Nothing is connected") {
 		t.Errorf("empty sessions:\n%s", out)
 	}
 	// Declining a recovery changes nothing.

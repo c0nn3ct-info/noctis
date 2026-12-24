@@ -81,8 +81,9 @@ func autoModel() Model {
 	})
 }
 
-// `auto` asks the terminal rather than guessing, and until it answers the frame
-// is the flat one in terminal-default colours.
+// `auto` asks the terminal rather than guessing, and until it answers nothing is
+// drawn: whatever it says is drawn in full colour, and a flat frame meanwhile
+// would be a different interface flashing past.
 func TestAutoThemeProbesAndSettles(t *testing.T) {
 	m := autoModel()
 	if !m.themeProbing || m.rich {
@@ -91,10 +92,13 @@ func TestAutoThemeProbesAndSettles(t *testing.T) {
 	if m.Init() == nil {
 		t.Fatal("auto issued no probe")
 	}
-	// The request itself is a command, so the first frame is drawn without
-	// waiting for an answer.
-	if m.render() == "" {
-		t.Error("the probe blocked the first frame")
+	if got := m.render(); got != "" {
+		t.Errorf("a frame was drawn in colours that are about to change:\n%s", got)
+	}
+	// Without colour the answer changes nothing, so there is nothing to wait for.
+	mono := New(i18n.Default, present.Profile{Glyphs: present.GlyphASCII, Theme: "auto"}).WithSize(80, 24)
+	if mono.render() == "" {
+		t.Error("a frame without colour waited for the background")
 	}
 	dark, _ := tea.Model(m).Update(tea.BackgroundColorMsg{Color: lipgloss.Color("#1a1b26")})
 	if dark.(Model).themeProbing || dark.(Model).profile.Theme != "dark" || !dark.(Model).rich {
@@ -107,18 +111,25 @@ func TestAutoThemeProbesAndSettles(t *testing.T) {
 }
 
 // A terminal that never answers must not hold the interface: the budget closes
-// the question and the neutral frame stands.
+// the question with the environment's hint, or dark, which most terminals are.
 func TestAutoThemeBudgetDoesNotBlock(t *testing.T) {
 	m, _ := tea.Model(autoModel()).Update(themeProbeTimeoutMsg{})
-	if m.(Model).themeProbing || m.(Model).profile.Theme != "auto" || m.(Model).rich {
-		t.Errorf("the budget did not leave the frame neutral: %+v", m.(Model).profile)
+	if m.(Model).themeProbing || m.(Model).profile.Theme != "dark" || !m.(Model).rich {
+		t.Errorf("the budget did not settle: %+v", m.(Model).profile)
+	}
+	hinted, _ := tea.Model(autoModel().WithThemeFallback("light")).Update(themeProbeTimeoutMsg{})
+	if hinted.(Model).profile.Theme != "light" {
+		t.Errorf("the hint was not taken: %q", hinted.(Model).profile.Theme)
+	}
+	if again, _ := m.Update(themeProbeTimeoutMsg{}); again.(Model).profile.Theme != "dark" {
+		t.Error("a second timeout changed the theme")
 	}
 	if themeProbeCmd()() == nil {
 		t.Error("the budget command produced no message")
 	}
 	// A late answer, after the budget, does not repaint out from under the reader.
-	late, _ := m.Update(tea.BackgroundColorMsg{Color: lipgloss.Color("#1a1b26")})
-	if late.(Model).profile.Theme != "auto" {
+	late, _ := m.Update(tea.BackgroundColorMsg{Color: lipgloss.Color("#e1e2e7")})
+	if late.(Model).profile.Theme != "dark" {
 		t.Errorf("a late answer changed the theme: %q", late.(Model).profile.Theme)
 	}
 }

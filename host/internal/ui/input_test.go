@@ -120,7 +120,7 @@ func TestInputSanitisesInput(t *testing.T) {
 // The view scrolls to keep the cursor visible and never overflows its width.
 func TestInputViewWindowsAndMasks(t *testing.T) {
 	in := newInput(strings.Repeat("x", 40), false)
-	got := in.view(10, nil)
+	got := in.view(10)
 	if present.Width(got) > 10 {
 		t.Errorf("view %q is wider than its field", got)
 	}
@@ -128,22 +128,18 @@ func TestInputViewWindowsAndMasks(t *testing.T) {
 		t.Errorf("the cursor is not visible at the end: %q", got)
 	}
 	in, _ = in.key(keyPress("home"))
-	got = in.view(10, nil)
+	got = in.view(10)
 	if !strings.HasPrefix(got, cursorMark) {
 		t.Errorf("the cursor is not visible at the start: %q", got)
 	}
 	// A masked field shows stars, one per grapheme, never the value.
 	secret := newInput("hunter2", true)
-	if v := secret.view(20, nil); strings.Contains(v, "hunter") || !strings.Contains(v, "*******") {
+	if v := secret.view(20); strings.Contains(v, "hunter") || !strings.Contains(v, "*******") {
 		t.Errorf("a masked field leaked its value: %q", v)
 	}
 	// A width with no room is not a panic.
-	if got := in.view(0, nil); got == "" && in.value != "" {
+	if got := in.view(0); got == "" && in.value != "" {
 		t.Log("zero width renders nothing, which is fine")
-	}
-	// The cursor mark can be painted.
-	if got := in.view(20, func(s string) string { return "<" + s + ">" }); !strings.Contains(got, "<"+cursorMark+">") {
-		t.Errorf("the cursor was not painted: %q", got)
 	}
 }
 
@@ -174,7 +170,7 @@ func TestInputRightAndShortValue(t *testing.T) {
 	// A masked view is windowed by graphemes, so a cursor past the stars still
 	// renders rather than slicing out of range.
 	secret := newInput("🇮🇹🇮🇹🇮🇹", true)
-	if got := secret.view(4, nil); present.Width(got) > 4 {
+	if got := secret.view(4); present.Width(got) > 4 {
 		t.Errorf("masked view %q is too wide", got)
 	}
 }
@@ -197,16 +193,14 @@ func TestOverlayFieldsEditInPlace(t *testing.T) {
 	}
 	m, _ = m.Update(keyPress("esc"))
 
-	// The editor's rows are the same widget: open one and edit in the middle.
+	// The editor's rows are the same widget.
 	m, cmd := m.Update(keyPress("e"))
 	m, _ = m.Update(runCmd(cmd))
-	m, _ = m.Update(keyPress("enter"))
 	m, _ = m.Update(keyPress("home"))
 	m = typeKeys(m, "the ")
 	if got := m.(Model).editFields[0].value.value; got != "the one" {
 		t.Errorf("editor name row: %q", got)
 	}
-	m, _ = m.Update(keyPress("esc"))
 	m, _ = m.Update(keyPress("esc"))
 
 	// Filter: backspace in the middle narrows differently from at the end.
@@ -235,5 +229,27 @@ func TestOverlayFieldsEditInPlace(t *testing.T) {
 	m = typeKeys(m, "r")
 	if got := m.(Model).paletteInput.value; got != "server" {
 		t.Errorf("palette query: %q", got)
+	}
+}
+
+// Capitals are typed with Shift or under Caps Lock, and a terminal says so with
+// the letter. A key held with Ctrl or Alt is a command, whatever it would type.
+func TestInputTakesCapitals(t *testing.T) {
+	in := newInput("", false)
+	for _, k := range []tea.KeyPressMsg{
+		{Code: 'h', ShiftedCode: 'H', Text: "H", Mod: tea.ModShift},
+		{Code: 'o', Text: "o"},
+		{Code: 'm', ShiftedCode: 'M', Text: "M", Mod: tea.ModCapsLock},
+		{Code: '2', ShiftedCode: '@', Text: "@", Mod: tea.ModShift | tea.ModNumLock},
+	} {
+		in, _ = in.key(k)
+	}
+	if in.value != "HoM@" {
+		t.Errorf("typed %q", in.value)
+	}
+	for _, mod := range []tea.KeyMod{tea.ModCtrl, tea.ModAlt, tea.ModAlt | tea.ModShift} {
+		if next, changed := in.key(tea.KeyPressMsg{Code: 'z', Text: "z", Mod: mod}); changed {
+			t.Errorf("a key with modifier %v typed %q", mod, next.value)
+		}
 	}
 }

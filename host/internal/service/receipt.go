@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"noctis/internal/runtimefs"
 )
 
 // Receipt is what an install did, so status, the next install and uninstall
@@ -69,5 +71,5 @@ func writeAtomic(path string, data []byte, mode os.FileMode) error {
 	if err := os.Chmod(name, mode); err != nil {
 		return err
 	}
-	return os.Rename(name, path)
+	return runtimefs.ReplaceFile(name, path)
 }

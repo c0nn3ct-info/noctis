@@ -1,0 +1,24 @@
+ noctis                                   [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
+----------------------------------------------------------------------------------------------------
+ * Not connected                                                                   [Connect  Enter] 
+   Local proxy: only apps set to its address, by the rules of "default"                             
+   f finds the fastest server in this list - m changes what goes through it                         
+----------------------------------------------------------------------------------------------------
+  SUBSCRIPTIONS  |  95 GiB of 100 GiB used - 3 days left - updated 2 h ago - 2 servers              
+  acme       (2) |    NAME      LATENCY  STATE        PROTOCOL   TRANSPORT                          
+  Manual     (2) | >  nl-ams-1        -               vless      -                                  
+                 |    jp-tyo-3        -  unsupported  trojan     -                                  
+                 |                                                                                  
+                 |                                                                                  
+                 |                                                                                  
+                 |                                                                                  
+                 |                                                                                  
+                 |                                                                                  
+                 |                                                                                  
+                 |                                                                                  
+                 |                                                                                  
+                 |                                                                                  
+                 |                                                                                  
+                 |                                                                                  
+----------------------------------------------------------------------------------------------------
+ Enter connect  f fastest  a add  m reach  / find  r refresh  ? help  q quit                    1/2 

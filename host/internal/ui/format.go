@@ -66,6 +66,25 @@ func fmtRate(n int64) string {
 	return strconv.FormatFloat(v, 'f', 0, 64) + " " + units[i] + "/s"
 }
 
+// rate is a transfer speed in the unit the reader chose: bytes, or the bits a
+// provider sells it in, which count in thousands.
+func (m Model) rate(n int64) string {
+	if m.pref("speedUnit") != "bits" || n <= 0 {
+		return fmtRate(n)
+	}
+	units := []string{"bit", "kbit", "Mbit", "Gbit", "Tbit"}
+	v, i := float64(n)*8, 0
+	for v >= 1000 && i < len(units)-1 {
+		v /= 1000
+		i++
+	}
+	prec := 0
+	if i >= 2 {
+		prec = 1
+	}
+	return strconv.FormatFloat(v, 'f', prec, 64) + " " + units[i] + "/s"
+}
+
 // fmtDuration renders a span as "19s", "7m 12s", "1h 4m".
 func fmtDuration(d time.Duration) string {
 	s := int64(d.Seconds())

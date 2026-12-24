@@ -3,196 +3,237 @@ package ui
 import (
 	"strings"
 
+	"charm.land/lipgloss/v2"
+	xansi "github.com/charmbracelet/x/ansi"
+
 	"noctis/internal/present"
 )
 
-// render lays the model out into a full frame. The five zones of §5.2 —
-// context, work area, secondary info, system state, actions — are composed, not
-// scaled: when the terminal is too small for them, a single line asks for more
-// room rather than drawing a broken layout.
-func (m Model) render() string {
+// draw lays the model out into a full frame. The five zones of §5.2 — context,
+// work area, secondary info, system state, actions — are composed, not scaled:
+// when the terminal is too small for them, a few lines ask for more room rather
+// than drawing a broken layout. An open field's cursor is a marker in the text,
+// which View turns into the terminal's own.
+func (m Model) draw() string {
+	if m.glyphs.ASCII() {
+		return asciiMarks.Replace(m.drawn())
+	}
+	return m.drawn()
+}
+
+// drawn is the frame before the marks a plain-ASCII screen leaves out.
+func (m Model) drawn() string {
 	if m.tooSmallFrame() {
 		return m.tooSmall()
+	}
+	if m.themeProbing && richFor(m.withTheme("dark").profile) {
+		// The terminal has been asked what its background is and has a quarter of
+		// a second to say. Whatever it answers is drawn in full colour, so a flat
+		// frame meanwhile would be a different interface flashing past; an empty
+		// one is only a program starting.
+		return ""
 	}
 	if m.rich {
 		return m.renderRich()
 	}
-	// A mode-3 fault is above every other layer, and so is a confirmation it
-	// raised (tun.go).
-	if m.tunModal() {
-		if m.confirm != confirmNone {
-			return m.renderConfirm()
-		}
-		return m.renderTUN()
+	if overlay := m.flatOverlay(); overlay != "" {
+		return overlay
 	}
-	if m.showDetail {
-		return m.renderDetail()
-	}
-	if m.showHelp {
-		return m.renderHelp()
-	}
-	if m.confirm != confirmNone {
-		return m.renderConfirm()
-	}
-	if m.editing {
-		return m.renderEdit()
-	}
-	if m.adding {
-		return m.renderAdd()
-	}
-	if m.renaming {
-		return m.renderRename()
-	}
-	if m.palette {
-		return m.renderPalette()
-	}
-	var b strings.Builder
-	lines := m.frameLines()
-	for i, ln := range lines {
-		if i > 0 {
-			b.WriteByte('\n')
-		}
-		b.WriteString(ln)
-	}
-	return b.String()
+	return strings.Join(m.frameLines(), "\n")
 }
 
-// frameLines is the frame as a slice of exactly height lines.
+// flatOverlay is the open layer as the flat path draws it, the whole frame, or ""
+// when none is open. A mode-3 fault is above every other, and so is a
+// confirmation it raised (tun.go).
+func (m Model) flatOverlay() string {
+	switch {
+	case m.tunModal() && m.confirm == confirmNone:
+		return m.renderTUN()
+	case m.tunModal():
+		return m.renderConfirm()
+	case m.showDetail:
+		return m.renderDetail()
+	case m.showHelp:
+		return m.renderHelp()
+	case m.confirm != confirmNone:
+		return m.renderConfirm()
+	case m.editing:
+		return m.renderEdit()
+	case m.adding:
+		return m.renderAdd()
+	case m.renaming:
+		return m.renderRename()
+	case m.ruleForm.open:
+		return m.renderRule()
+	case m.picking:
+		return m.renderReach()
+	case m.palette:
+		return m.renderPalette()
+	}
+	return ""
+}
+
+// frameLines is the flat frame as a slice of exactly height lines: the header,
+// a rule, the work area, a rule, the footer. render has already ruled out a
+// height below minHeight, so the work area is always at least a few lines.
 func (m Model) frameLines() []string {
-	header := m.header()
-	rule := m.rule()
-
-	// The chrome is the header, the two rules and the footer; what is left is
-	// the work area. render() has already ruled out a height below minHeight,
-	// so the body is always at least a few lines.
-	body := m.body(m.height - m.chromeRows())
-
 	out := make([]string, 0, m.height)
-	out = append(out, header, rule)
-	out = append(out, body...)
-	out = append(out, rule)
-	out = append(out, m.footer()...)
-	return out
+	out = append(out, m.header(), m.rule())
+	out = append(out, m.body(m.width, m.height-m.chromeRows())...)
+	out = append(out, m.messageRule())
+	return append(out, m.footer()...)
 }
 
 // tallEnough is the height at which the frame affords two footer lines — the
 // system-state line and the actions line as separate zones (§5.9).
 const tallEnough = 24
 
-// footerRows is how many lines the state-and-actions footer takes, not counting
-// the flash. The rich frame carries its state in the header, so its footer is
-// the keybar alone; the flat frame shows both zones when the terminal is tall
-// enough and collapses to the actions line below that, the first rung of the
-// degradation ladder (§5.9).
+// footerRows is how many lines the footer takes. The rich frame carries its state
+// in the header, so its footer is the keybar alone, and so is the flat one's
+// where the connection card says the state. Elsewhere the flat frame shows both
+// zones when the terminal is tall enough and collapses to the actions line below
+// that, the first rung of the degradation ladder (§5.9).
 func (m Model) footerRows() int {
-	if m.rich || m.height < tallEnough {
+	if m.rich || m.height < tallEnough || m.cardLines() > 0 {
 		return 1
 	}
 	return 2
 }
 
-// flashRows is the line a one-shot message takes. It gets its own row under the
-// keybar rather than replacing it: the hints are how the reader acts, and a
-// "copied" notice is no reason to take them away.
-func (m Model) flashRows() int {
-	if m.flash == "" {
-		return 0
-	}
-	return 1
-}
-
 // chromeRows is the number of lines the frame spends on everything but the work
-// area: the header, the two rules, the footer and any flash (the rich frame
-// trades one rule for its tab strip, so it comes to the same five).
+// area: the header, the two rules and the footer, and the tab strip on the rich
+// path. It depends on the frame and the screen and on nothing else: a message or
+// a failed connection must not move the list under the reader.
 func (m Model) chromeRows() int {
 	if m.rich {
-		return 5 + m.flashRows() // header, tabs, the two rules, the keybar
+		return 5
 	}
-	return 3 + m.footerRows() + m.flashRows()
+	return 3 + m.footerRows()
 }
 
-// keybarRow is the screen row the hints are drawn on — the last line, or the
-// one above a flash.
-func (m Model) keybarRow() int { return m.height - 1 - m.flashRows() }
+// keybarRow is the screen row the hints are drawn on.
+func (m Model) keybarRow() int { return m.height - 1 }
+
+// aboveList is the rows of the work area over the first row of the screen's list.
+func (m Model) aboveList() int {
+	switch m.screen {
+	case ScreenServers:
+		return m.cardRows() + 2 // the line about the group, the captions
+	case ScreenRoutes:
+		return routingRows + 1
+	}
+	return 1 // the captions
+}
+
+// frameW is the width the frame is drawn in.
+func (m Model) frameW() int {
+	if m.rich {
+		return m.rw()
+	}
+	return m.width
+}
 
 // footer is the system-state and actions zones: two lines when the frame can
 // afford them, one when it cannot. Collapsed, the two merge — the actions line
-// leads with the state (see footerLead) and the hints take what is left. A
-// flash follows on its own line.
+// leads with the state (see footerLead) and the hints take what is left.
 func (m Model) footer() []string {
-	out := make([]string, 0, 3)
+	lines := []string{m.actionsLine()}
 	if m.footerRows() == 2 {
-		out = append(out, m.statusLine())
+		lines = []string{m.statusLine(), m.actionsLine()}
 	}
-	out = append(out, m.actionsLine())
-	if m.flash != "" {
-		out = append(out, m.flashLine())
+	if _, rest := m.messageParts(); rest != "" {
+		_, style := m.message()
+		lines[0] = style.Render(m.pad("  " + rest))
 	}
-	return out
+	return lines
 }
 
-// flashLine is the one-shot message under the keybar, tinted by outcome where
-// there is colour to tint with.
-func (m Model) flashLine() string {
-	style := m.th.ok
-	if m.flashErr {
-		style = m.th.bad
-	}
-	return style.Render(m.pad(" " + m.flash))
-}
-
-// header is the context zone: the product and system status on the left, the
-// screen tabs on the right. Tabs are navigation, so when both cannot fit the
-// status is truncated to keep the tabs whole.
+// header is the context zone: the product on the left, the screen tabs on the
+// right. The state is not here: the card says it on the servers screen and the
+// footer on the others, and one place for it is a place the reader learns.
 func (m Model) header() string {
-	tabs := m.tabs()
-	tw := present.Width(tabs)
-	left := " noctis · " + m.headerStatus()
-	if tw+1 >= m.width {
-		return m.th.title.Render(m.pad(present.TruncateWidth(tabs, m.width)))
+	spans := m.tabSpans()
+	first := spans[0].x
+	var b strings.Builder
+	name := " noctis"
+	if present.Width(name) >= first {
+		name = "" // a cut name says less than the tabs it would crowd
 	}
-	left = present.TruncateWidth(left, m.width-tw-1)
-	gap := m.width - present.Width(left) - tw
-	return m.th.title.Render(left + strings.Repeat(" ", gap) + tabs)
+	b.WriteString(padCol(name, first, false))
+	x := first
+	for _, s := range spans {
+		b.WriteString(strings.Repeat(" ", maxInt(0, s.x-x)) + s.text)
+		x = s.x + s.w
+	}
+	return m.th.title.Render(m.pad(b.String()))
 }
 
+// headerStatus is the connection in its long form, for the one line with the room
+// for it: the state, how far it reaches, and the address a program needs.
 func (m Model) headerStatus() string {
-	if s := m.tunStatus(); s != "" {
-		return s
+	s := m.compactStatus()
+	if m.conn != nil && !m.stopping && m.tunStatus() == "" && m.connMeta.Mode != 3 && len(m.connMeta.Endpoints) > 0 {
+		s += " · " + m.firstEndpoint()
 	}
-	if m.conn != nil {
-		ep := ""
-		switch {
-		case m.connMeta.Mode == 3:
-			// Mode 3 has no listener for apps; the machine itself is captured.
-			ep = m.cat.T("tui.status.captured")
-		case len(m.connMeta.Endpoints) > 0:
-			ep = m.connMeta.Endpoints[0]
-		}
-		return m.cat.T("tui.status.connected", "server", present.Line(m.connMeta.Server), "endpoint", ep, "mode", m.connMeta.Mode)
-	}
-	if m.connecting {
-		return m.cat.T("tui.status.connecting")
-	}
-	if m.connErr != "" {
-		return m.cat.T("tui.status.error", "error", m.connErr)
-	}
-	return m.cat.T("tui.status.idle", "mode", m.mode)
+	return s
 }
 
-// tabs is "1 Servers 2 Routes …", the current screen bracketed so the mark
-// survives with no colour.
-func (m Model) tabs() string {
-	parts := make([]string, 0, screenCount)
-	for s := ScreenServers; s <= screenCount; s++ {
-		label := m.cat.T(screenKey(s))
-		item := numLabel(int(s)) + " " + label
-		if s == m.screen {
-			item = "[" + item + "]"
+// tabSpan is one screen's tab as laid out: what it says and where. The renderer
+// and the mouse both read it, so a click lands on the tab that is drawn there.
+type tabSpan struct {
+	screen Screen
+	text   string
+	x, w   int
+}
+
+// tabSpans lays the tabs out in the frame. The rich strip gives each a column of
+// air on both sides, so switching screens moves nothing; a narrower frame gives
+// that up first, and then the names of the screens that are not shown — a digit
+// is still the key that opens one.
+func (m Model) tabSpans() []tabSpan {
+	avail := m.frameW()
+	for _, form := range []struct{ air, names bool }{{true, true}, {false, true}, {false, false}} {
+		if form.air && !m.rich {
+			continue
 		}
-		parts = append(parts, item)
+		spans, end := m.layTabs(form.air, form.names)
+		if end < avail || !form.names {
+			if !m.rich {
+				// The flat tabs share their line with the state and stand at its
+				// right end.
+				for i := range spans {
+					spans[i].x += maxInt(1, avail-end)
+				}
+			}
+			return spans
+		}
 	}
-	return strings.Join(parts, " ") + " "
+	return nil
+}
+
+// layTabs places the tabs from the left, and returns the column after the last.
+func (m Model) layTabs(air, names bool) ([]tabSpan, int) {
+	spans := make([]tabSpan, 0, screenCount)
+	x := 0
+	if m.rich {
+		x = 1
+	}
+	for s := ScreenServers; s <= screenCount; s++ {
+		text := numLabel(int(s))
+		if names || s == m.screen {
+			text += " " + m.cat.T(screenKey(s))
+		}
+		switch {
+		case s == m.screen && !m.rich:
+			text = "[" + text + "]" // the mark that survives with no colour
+		case s == m.screen, air:
+			text = " " + text + " "
+		}
+		w := present.Width(text)
+		spans = append(spans, tabSpan{s, text, x, w})
+		x += w + 1
+	}
+	return spans, x
 }
 
 func numLabel(n int) string {
@@ -204,44 +245,113 @@ func (m Model) rule() string {
 	return m.th.rule.Render(strings.Repeat(m.glyphs.HLine(), m.width))
 }
 
-// body is the work area for the current screen, padded to exactly n lines.
-func (m Model) body(n int) []string {
-	// The servers screen is its own master-detail layout (subscriptions left,
-	// their servers right); it draws its own panes and cursor.
-	if m.screen == ScreenServers {
-		return m.styleServersFlatCursor(m.serversMasterFlat(m.width, n))
+// messageRule is the rule over the keybar, which is also where the interface
+// speaks: what an action came to, or what is still under way. The line is always
+// there, so a message has a place without anything making room for it.
+func (m Model) messageRule() string {
+	w := m.frameW()
+	line := m.th.rule.Render
+	if m.rich {
+		line = m.rs.divider.Render
 	}
-	// A wide terminal splits a list work area into the list and a detail panel
-	// for the focused row — a routing profile or a session (§5.2); a narrow one
-	// gives the list the whole width.
-	if hasDetail(m.screen) && m.width >= splitAt {
-		leftW := m.width - detailWidth - 3 // " | " separator
-		left := m.styleCursorRow(fit(m.screenBody(leftW, n), n, leftW))
-		right := fit(m.detailForScreen(detailWidth), n, detailWidth)
-		return m.compose(left, right, n)
+	_, style := m.message()
+	text, _ := m.messageParts()
+	if text == "" {
+		return line(strings.Repeat(m.glyphs.HLine(), w))
 	}
-
-	lines := fit(m.screenBody(m.width, n), n, m.width)
-	if hasCursor(m.screen) {
-		lines = m.styleCursorRow(lines)
-	}
-	return lines
+	rest := w - present.Width(text) - 3
+	return line(m.glyphs.HLine()) + " " + style.Render(text) + " " + line(strings.Repeat(m.glyphs.HLine(), rest))
 }
 
-// screenBody is the current screen's work area at the given width; the height n
-// is only needed by the log, which follows its tail.
-func (m Model) screenBody(w, n int) []string {
+// messageParts is the message as it is drawn: the part on the rule and, for one
+// that is longer than it, the rest on the line below. That line is lent until the
+// next key, which ends the message: a reason that stops halfway is not a reason,
+// and the frame has no other row to give. What the interface says of work under
+// way stays for as long as the work does, and so does a fault's layer, whose keys
+// are the way out of it; both keep to the rule.
+func (m Model) messageParts() (string, string) {
+	text, _ := m.message()
+	w := m.frameW() - 4
+	if present.Width(text) <= w {
+		return text, ""
+	}
+	lines := wrapWidth(text, w)
+	if m.flash == "" || m.filtering || m.tunModal() || len(lines) < 2 {
+		return truncEllipsis(text, w), ""
+	}
+	return lines[0], truncEllipsis(strings.Join(lines[1:], " "), w)
+}
+
+// message is what the interface has to say now and the style it says it in.
+func (m Model) message() (string, lipgloss.Style) {
+	switch {
+	case m.flash != "" && m.flashErr:
+		if m.rich {
+			return m.flash, m.rs.red
+		}
+		return m.flash, m.th.bad
+	case m.flash != "":
+		if m.rich {
+			return m.flash, m.rs.green
+		}
+		return m.flash, m.th.ok
+	case m.rich:
+		return m.busyNote(), m.rs.yellow
+	}
+	return m.busyNote(), m.th.muted
+}
+
+// body is the work area for the current screen, exactly n lines of w columns.
+func (m Model) body(w, n int) []string {
+	switch m.screen {
+	case ScreenServers:
+		return m.serversBody(w, n)
+	case ScreenRoutes:
+		if m.rulesOn() {
+			return m.rulesBody(w, n)
+		}
+		top := padLines(m.routingLines(w), w, routingRows)
+		return append(top, m.listAndDetail(w, n-routingRows)...)
+	}
+	return m.listAndDetail(w, n)
+}
+
+// listAndDetail is a screen's own lines, with the panel about the focused row
+// beside them on a frame wide enough for both (§5.2). A screen with no rows has
+// nothing to detail and keeps the whole width.
+func (m Model) listAndDetail(w, n int) []string {
+	if !hasDetail(m.screen) || m.frameW() < splitAt || m.rowCount() == 0 {
+		return padLines(m.screenLines(w, n), w, n)
+	}
+	leftW := w - detailWidth - 3
+	left := padLines(m.screenLines(leftW, n), leftW, n)
+	right := padLines(m.styleDetail(m.capRows(m.detailForScreen(detailWidth), n)), detailWidth, n)
+	sep := " " + m.glyphs.VLine() + " "
+	if m.rich {
+		sep = m.rs.divider.Render(sep)
+	}
+	out := make([]string, n)
+	for i := range out {
+		out[i] = left[i] + sep + right[i]
+	}
+	return out
+}
+
+// screenLines is the current screen's work area at the given width; the height n
+// is only needed by the log, which follows its tail, and the form, whose divider
+// runs the whole way down.
+func (m Model) screenLines(w, n int) []string {
 	switch m.screen {
 	case ScreenRoutes:
-		return m.routesBody()
+		return m.routesBody(w)
 	case ScreenTraffic:
-		return m.trafficBody(w)
+		return m.trafficBody(w, n)
 	case ScreenLog:
-		return m.logBody(n)
+		return m.logBody(w, n)
 	case ScreenTunnels:
-		return m.tunnelsBody()
+		return m.tunnelsBody(w)
 	case ScreenSettings:
-		return m.settingsBody(w, n, nil)
+		return m.settingsBody(w, n)
 	}
 	return nil
 }
@@ -258,56 +368,25 @@ func (m Model) detailForScreen(w int) []string {
 	return nil
 }
 
+// styleDetail colours a detail block: the first line, the name, bright, the rest
+// dim.
+func (m Model) styleDetail(lines []string) []string {
+	out := make([]string, len(lines))
+	for i, ln := range lines {
+		t := toneDim
+		if i == 0 {
+			t = toneStrong
+		}
+		out[i] = m.paint(t, ln)
+	}
+	return out
+}
+
 // splitAt and detailWidth set when and how wide the detail panel is.
 const (
 	detailWidth = 28
 	splitAt     = minWidth + detailWidth + 3
 )
-
-// styleServersFlatCursor wraps the focused line of the flat servers layout in
-// the selection style: the focused server row when the servers pane is active,
-// or the focused subscription row otherwise. With colour off the style is the
-// identity and the caret alone marks it. It mirrors styleCursorRow for the
-// screen's own two-pane layout.
-func (m Model) styleServersFlatCursor(lines []string) []string {
-	if len(lines) == 0 {
-		return lines
-	}
-	var row int
-	if m.onServersPane() {
-		if m.rowCount() == 0 {
-			return lines
-		}
-		row = 1 + (m.cursor - m.top)
-	} else {
-		subs := m.subscriptions()
-		if len(subs) == 0 {
-			return lines
-		}
-		start, _ := windowAround(m.subCursor, len(subs), m.visibleRows())
-		row = 1 + (m.subCursor - start)
-	}
-	if row < 1 || row >= len(lines) {
-		return lines
-	}
-	lines[row] = m.th.selection.Render(lines[row])
-	return lines
-}
-
-// styleCursorRow wraps the focused list row (the header is index 0, so the
-// cursor's row is one below its offset into the window) in the selection style.
-// With colour off the style is the identity and the caret alone marks it.
-func (m Model) styleCursorRow(lines []string) []string {
-	if m.rowCount() == 0 {
-		return lines
-	}
-	row := 1 + (m.cursor - m.top)
-	if row < 1 || row >= len(lines) {
-		return lines
-	}
-	lines[row] = m.th.selection.Render(lines[row])
-	return lines
-}
 
 // hasCursor reports whether a screen shows a moving cursor over a list.
 func hasCursor(s Screen) bool {
@@ -328,32 +407,19 @@ func hasDetail(s Screen) bool {
 func (m Model) hasDetailRow() bool {
 	switch m.screen {
 	case ScreenServers:
-		if m.pane != paneServers {
-			return false
-		}
 		_, ok := m.focusedServer()
 		return ok
 	case ScreenRoutes:
-		return m.cursor >= 0 && m.cursor < len(m.profiles)
+		_, ok := m.focusedProfile()
+		return ok && !m.rulesOn()
 	case ScreenTunnels:
-		return m.cursor >= 0 && m.cursor < len(m.sessions)
+		_, ok := m.focusedSession()
+		return ok
 	}
 	return false
 }
 
-// compose joins a left and right column block line by line with a vertical
-// separator, each already fit to its width.
-func (m Model) compose(left, right []string, n int) []string {
-	sep := " " + m.glyphs.VLine() + " "
-	out := make([]string, n)
-	for i := 0; i < n; i++ {
-		out[i] = left[i] + sep + right[i]
-	}
-	return out
-}
-
-// statusLine is the system-state zone: the connection, and on the Routes screen
-// the current routing mode, which that screen selects.
+// statusLine is the system-state zone.
 func (m Model) statusLine() string {
 	s := " " + m.headerStatus()
 	if m.tunRecovering() {
@@ -369,10 +435,7 @@ func (m Model) statusLine() string {
 		// may fail is here, in the one place with the room for a sentence.
 		s += " · " + m.tunWarn
 	}
-	if m.screen == ScreenRoutes {
-		s += " · " + m.cat.T("tui.routing.current", "mode", m.routingMode())
-	}
-	return m.th.muted.Render(m.pad(s))
+	return m.th.muted.Render(m.pad(truncEllipsis(s, m.width)))
 }
 
 // actionsLine is the available-actions zone: the keys that do something here,
@@ -381,12 +444,15 @@ func (m Model) actionsLine() string {
 	if m.filtering {
 		// Typing a filter takes the whole bar: the query is what the keyboard is
 		// doing, and the two keys that end it are the only ones that apply.
-		return m.th.muted.Render(m.pad(" / " +
-			m.cat.T("tui.filter.prompt", "query", present.Line(m.filter)) +
-			"  " + m.cat.T("tui.filter.hint")))
+		hint := m.keyName(m.cat.T("tui.filter.hint"))
+		return m.th.muted.Render(m.pad(" / " + m.filterInput.view(m.width-present.Width(hint)-6) + "  " + hint))
 	}
-	lead, fields, trailer := m.footerLayout()
-	line := " " + lead + strings.Join(fields, "  ")
+	lead, hints, trailer := m.footerLayout()
+	parts := make([]string, 0, len(hints))
+	for _, h := range hints {
+		parts = append(parts, h.text())
+	}
+	line := " " + lead + strings.Join(parts, "  ")
 	if trailer != "" {
 		if gap := m.width - present.Width(line) - present.Width(trailer) - 1; gap > 0 {
 			line += strings.Repeat(" ", gap) + trailer
@@ -399,70 +465,73 @@ func (m Model) actionsLine() string {
 // It is reserved before the hints are laid out, so a long hint set loses its
 // tail rather than the counter — where you are in a list is not a hint.
 func (m Model) footerTrailer() string {
-	if m.screen == ScreenSettings {
+	at, n := m.cursor, 0
+	switch {
+	case m.screen == ScreenSettings:
 		// The form counts fields in the focused section, and says so only while
 		// the fields have focus — in the sidebar the number would be about a
 		// pane the cursor is not in.
-		n := len(m.settingsFields())
-		if m.setPane != paneFields || n == 0 {
-			return ""
+		if m.setPane == paneFields {
+			n = len(m.settingsFields())
+			at = clamp(m.setField, 0, maxInt(0, n-1))
 		}
-		return itoaRich(clamp(m.setField, 0, n-1)+1) + "/" + itoaRich(n)
+	case m.screen == ScreenServers && !m.onServersPane():
+		at, n = m.subCursor, len(m.subscriptions())
+	case hasCursor(m.screen):
+		n = m.rowCount()
 	}
-	if !hasCursor(m.screen) {
-		return ""
-	}
-	n := m.rowCount()
 	if n == 0 {
 		return ""
 	}
-	return itoaRich(m.cursor+1) + "/" + itoaRich(n)
+	return itoaRich(at+1) + "/" + itoaRich(n)
 }
 
 // footerLayout is the keybar as it is actually drawn: whatever text comes before
-// the hints, and the hints that fit. Both the renderer and the mouse read it, so
-// a click presses the hint that is on the screen rather than one the width
-// dropped (§5.4: every mouse action is a key).
-//
-// Hints go from the tail, never mid-word: a half-written key is worse than a
-// missing one, and the catalog strings are written with each screen's own
-// actions first, so what goes is what matters least (§5.9).
-func (m Model) footerLayout() (string, []string, string) {
-	avail := m.width - 1 // the leading space
-	if m.rich {
-		avail = m.rw() - 1
+// the hints, the hints that fit, and the counter. Both the renderer and the mouse
+// read it, so a click presses the hint that is on the screen rather than one the
+// width dropped (§5.4: every mouse action is a key).
+func (m Model) footerLayout() (string, []hint, string) {
+	if m.tunModal() {
+		// The backdrop's hints would offer keys the fault's layer holds; the bar
+		// says the layer's own instead.
+		return "", m.tunHints(), ""
 	}
+	if _, rest := m.messageParts(); rest != "" && m.footerRows() == 1 {
+		return "", nil, "" // the bar is lent to the message
+	}
+	avail := m.frameW() - 2 // a space at each end
 	lead := m.footerLead()
 	avail -= present.Width(lead)
 	trailer := m.footerTrailer()
 	if trailer != "" {
 		avail -= present.Width(trailer) + 2
 	}
-	return lead, fitFields(hintFields(m.cat.T(actionsKey(m.screen))), avail), trailer
+	return lead, fitHints(m.hints(), m.pinnedHints(), avail), trailer
 }
 
 // footerLead is what the collapsed footer carries before its hints. The two
 // zones have merged, so the state comes with it: degradation may drop hints, it
-// may not drop the mode a connect would use or an error that has not been dealt
-// with (§5.8, §5.9). It is the short form — the long status line is what was
-// given up for the row — plus the routing on the screen that selects it.
+// may not drop how far a connect would reach or an error that has not been dealt
+// with (§5.8, §5.9).
 func (m Model) footerLead() string {
 	var parts []string
-	if m.footerRows() == 1 && !m.rich {
-		lead := m.compactStatus()
-		if m.screen == ScreenRoutes {
-			lead += " · " + m.cat.T("tui.routing.current", "mode", m.routingMode())
+	if m.footerRows() == 1 && !m.rich && m.cardLines() == 0 {
+		// The hints that are always there keep their room, and so does the first of
+		// the screen's own: a long reason or server name is what gives way.
+		room := m.width - hintsWidth(m.pinnedHints()) - 4
+		if own := m.hints(); len(own) > 0 {
+			room -= hintsWidth(own[:1]) + 2
 		}
-		parts = append(parts, lead)
+		parts = append(parts, fitText(room, m.statusForms()...))
 	}
 	// A held filter is a chip, not a takeover: it says what is narrowing the
 	// list and leaves the hints where they were.
-	if m.filter != "" && !m.filtering {
-		parts = append(parts, m.cat.T("tui.filter.active", "query", present.Line(m.filter)))
+	if m.filter != "" && !m.filtering && m.screen == ScreenServers {
+		parts = append(parts, m.cat.T("tui.filter.active", "query", truncEllipsis(present.Line(m.filter), 20)))
 	}
 	// The form's draft state belongs beside the key that commits it.
 	if m.screen == ScreenSettings && m.settingsDirty() {
-		parts = append(parts, "▪ "+m.cat.T("tui.settings.unsaved"))
+		parts = append(parts, m.cardMark(false)+" "+m.cat.T("tui.settings.unsaved"))
 	}
 	if len(parts) == 0 {
 		return ""
@@ -487,70 +556,30 @@ func (m Model) tunStatus() string {
 	return ""
 }
 
-// compactStatus is the connection in its short form: what the rich header shows,
-// and what the collapsed footer leads with. The long form (with the endpoint)
-// belongs to the status line, which only a tall enough frame draws.
-func (m Model) compactStatus() string {
+// compactStatus is the connection in a phrase, for the screens without the card
+// and the frames too short for it. The words are the card's own title, so the
+// same state is never worded two ways.
+func (m Model) compactStatus() string { return m.statusForms()[0] }
+
+// statusForms is compactStatus in as many lengths as it has, longest first: how
+// long it has lasted goes before how far it reaches, and that before the server.
+func (m Model) statusForms() []string {
 	if s := m.tunStatus(); s != "" {
-		return s
+		return []string{s}
 	}
+	c := m.connCard()
 	switch {
+	case m.connecting, m.stopping:
+		return []string{c.full(), c.title}
 	case m.conn != nil:
-		return m.cat.T("tui.hdr.connected", "server", present.Line(m.connMeta.Server), "mode", m.connMeta.Mode)
-	case m.connecting:
-		return m.cat.T("tui.status.connecting")
+		reach := " · " + m.reachName(m.connMeta.Mode)
+		return []string{c.full() + reach, c.title + reach, c.title}
 	case m.connErr != "":
-		return m.cat.T("tui.status.error", "error", m.connErr)
+		return []string{c.title + ": " + m.connErr}
+	case m.held != heldNone:
+		return []string{c.title}
 	}
-	return m.cat.T("tui.hdr.idle", "mode", m.mode)
-}
-
-// hintFields splits a footer hint string into its "key label" fields; they are
-// separated by two spaces in the catalog.
-func hintFields(s string) []string {
-	out := make([]string, 0, 8)
-	for _, f := range strings.Split(s, "  ") {
-		if f = strings.TrimSpace(f); f != "" {
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
-// fitFields keeps the fields that fit in avail columns, joined by two spaces,
-// dropping from the tail. The first is always kept, however narrow the line: a
-// bar with one hint on it still says more than an empty one.
-func fitFields(fields []string, avail int) []string {
-	used := 0
-	for i, f := range fields {
-		w := present.Width(f)
-		if i > 0 {
-			w += 2
-		}
-		if i > 0 && used+w > avail {
-			return fields[:i]
-		}
-		used += w
-	}
-	return fields
-}
-
-// actionsKey is the footer hint for a screen: its own actions, or the shared
-// one where a screen has none of its own yet.
-func actionsKey(s Screen) string {
-	switch s {
-	case ScreenServers:
-		return "tui.actions.servers"
-	case ScreenRoutes:
-		return "tui.actions.routes"
-	case ScreenLog:
-		return "tui.actions.log"
-	case ScreenTunnels:
-		return "tui.actions.tunnels"
-	case ScreenSettings:
-		return "tui.actions.settings"
-	}
-	return "tui.actions.base"
+	return []string{c.title + " · " + m.reachName(m.mode), c.title}
 }
 
 // tooSmall is the whole frame when the terminal cannot hold the layout. A
@@ -631,11 +660,26 @@ func fit(lines []string, n, width int) []string {
 		if i < len(lines) {
 			s = lines[i]
 		}
-		s = present.TruncateWidth(s, width)
-		if w := present.Width(s); w < width {
-			s += strings.Repeat(" ", width-w)
+		out[i] = padCol(s, width, false)
+	}
+	return out
+}
+
+// padLines makes lines exactly h entries, each exactly w wide, counting glyphs
+// and not escape bytes. Padding here rather than trusting the builders means a row
+// that a terminal draws a little wide (emoji and flags vary by terminal) has slack
+// at its end instead of wrapping.
+func padLines(lines []string, w, h int) []string {
+	out := make([]string, h)
+	for i := range out {
+		ln := ""
+		if i < len(lines) {
+			ln = lines[i]
 		}
-		out[i] = s
+		if lipgloss.Width(ln) > w {
+			ln = xansi.Truncate(ln, w, "")
+		}
+		out[i] = padRich(ln, w)
 	}
 	return out
 }

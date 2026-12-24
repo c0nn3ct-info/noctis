@@ -15,6 +15,7 @@ import (
 	"noctis/internal/present"
 	"noctis/internal/privileged"
 	"noctis/internal/service"
+	"noctis/internal/systemproxy"
 )
 
 // noctis up [REF]: a mode-0 session in the foreground. The listeners are
@@ -47,10 +48,23 @@ func runUp(e *env, fs *flag.FlagSet, args []string) error {
 	if err != nil {
 		return err
 	}
+	asked := false
+	fs.Visit(func(f *flag.Flag) { asked = asked || f.Name == "system" })
+	if !asked {
+		st, err := a.Store.Read()
+		if err != nil {
+			return upError(err)
+		}
+		*system = st.Preferences.DefaultMode
+	}
 	ctx, cancel := signalContext()
 	defer cancel()
 	r, err := a.Up(ctx, app.UpInput{Ref: ref, Core: domain.Core(*core), Port: *port, HTTPPort: *httpPort, Mode: domain.RoutingMode(*mode), Profile: *profile, SystemMode: *system})
 	if err != nil {
+		if !asked && *system != 0 && (errors.Is(err, app.ErrTUNUnavailable) || errors.Is(err, systemproxy.ErrUnsupported)) {
+			// The command named no mode, so the refusal says where it came from.
+			err = fmt.Errorf("%w\n%s", err, e.cat.T("up.modeFromSetting", "mode", *system))
+		}
 		return upError(err)
 	}
 	if e.json {
@@ -207,6 +221,9 @@ func writeUpHeader(e *env, r *app.Running) {
 			for _, u := range endpointURLs(ep) {
 				fmt.Fprintf(e.out, "  %s\n", present.Line(u))
 			}
+		}
+		if r.BusyPort != 0 {
+			fmt.Fprintln(e.out, e.cat.T("up.portBusy", "port", r.BusyPort))
 		}
 	}
 	if r.Profile != "" {

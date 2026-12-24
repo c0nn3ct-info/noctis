@@ -89,9 +89,12 @@ func TestHelloReportsNaive(t *testing.T) {
 			stashVersionCache(t)
 			bin := fakeCoreBin(t, "1.13.13")
 			if tc.library {
-				if err := os.WriteFile(filepath.Join(filepath.Dir(bin), lib), []byte("x"), 0o644); err != nil {
+				file := filepath.Join(filepath.Dir(bin), lib)
+				if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
 					t.Fatal(err)
 				}
+				// On Windows the next case gets the same fake core.
+				t.Cleanup(func() { _ = os.Remove(file) })
 			}
 			t.Setenv("SINGBOX_BIN", bin)
 			seedVersion(t, "sing-box", tc.version)

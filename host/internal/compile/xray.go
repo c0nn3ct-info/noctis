@@ -26,7 +26,11 @@ func (b *builder) xray(s *domain.Server) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	catchAll := map[string]any{"type": "field", "network": "tcp,udp", "outboundTag": "direct"}
+	rest := "direct"
+	if b.restProxied() {
+		rest = ProxyTag
+	}
+	catchAll := map[string]any{"type": "field", "network": "tcp,udp", "outboundTag": rest}
 	rules := []map[string]any{}
 	switch b.opts.Mode {
 	case domain.RoutingRules:

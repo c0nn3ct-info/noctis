@@ -3,8 +3,8 @@
   protocol: vless                                                               
   endpoint: nl.example.net:443                                                  
   runs on: sing-box, xray                                                       
-  source: subscription                                                          
   subscription: acme                                                            
+                                                                                
                                                                                 
                                                                                 
                                                                                 

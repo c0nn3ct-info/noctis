@@ -3,8 +3,10 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -129,3 +131,57 @@ type timeoutErr struct{}
 func (timeoutErr) Error() string   { return "i/o timeout" }
 func (timeoutErr) Timeout() bool   { return true }
 func (timeoutErr) Temporary() bool { return true }
+
+// Each answer is reported as it comes, and the last connect going out is said. A
+// server that does not answer keeps the next one waiting no longer than its slot,
+// and is waited for all the same.
+func TestPingEach(t *testing.T) {
+	was := pingSlot
+	pingSlot = 5 * time.Millisecond
+	t.Cleanup(func() { pingSlot = was })
+	prev := dialContext
+	t.Cleanup(func() { dialContext = prev })
+	hold := make(chan struct{})
+	dialContext = func(ctx context.Context, _, address string) (net.Conn, error) {
+		if strings.HasPrefix(address, "up.example:") {
+			c, other := net.Pipe()
+			_ = other.Close()
+			return c, nil
+		}
+		<-hold
+		return nil, context.DeadlineExceeded
+	}
+	a := testApp(t)
+	for i := range pingConcurrency + 1 {
+		addServer(t, a, fmt.Sprintf("dead%02d", i), "dead.example", 443)
+	}
+	addServer(t, a, "Up", "up.example", 443)
+	var mu sync.Mutex
+	var got []PingResult
+	up, sent := make(chan struct{}), make(chan struct{})
+	done := make(chan error)
+	go func() {
+		done <- a.PingEach(context.Background(), nil, func(r PingResult) {
+			mu.Lock()
+			got = append(got, r)
+			mu.Unlock()
+			if r.OK {
+				close(up)
+			}
+		}, func() { close(sent) })
+	}()
+	for name, ch := range map[string]chan struct{}{"the one that works": up, "the last connect": sent} {
+		select {
+		case <-ch:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s waits for the dead ones", name)
+		}
+	}
+	close(hold)
+	if err := <-done; err != nil || len(got) != pingConcurrency+2 {
+		t.Errorf("%d answers, %v", len(got), err)
+	}
+	if err := a.PingEach(context.Background(), []string{"ghost"}, func(PingResult) {}, func() {}); !errors.Is(err, ErrNoMatch) {
+		t.Errorf("an unknown server: %v", err)
+	}
+}

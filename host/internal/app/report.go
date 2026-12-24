@@ -135,9 +135,10 @@ func (a *App) Report(ctx context.Context) (*Report, error) {
 }
 
 func reportPolicy(st *store.State) ReportPolicy {
+	mode, _ := st.RoutingInForce()
 	p := ReportPolicy{
 		DefaultMode:   st.Preferences.DefaultMode,
-		Mode:          string(st.Routing.Mode),
+		Mode:          string(mode),
 		ActiveProfile: st.Routing.ActiveProfileID != "",
 		BindInterface: orAutoStr(st.Preferences.BindInterface),
 		FetchRoute:    orAutoStr(st.Preferences.FetchRoute),

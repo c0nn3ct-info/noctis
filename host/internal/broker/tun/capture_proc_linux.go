@@ -78,6 +78,9 @@ func xattrACL(path string) error {
 // NewGatewayPin is not needed on linux (spike L2).
 func NewGatewayPin() (PinFunc, UnpinFunc) { return nil, nil }
 
+// NewGatewayRoute has no route to put back: the capture replaces none here.
+func NewGatewayRoute() (FindGatewayRouteFunc, RestoreGatewayRouteFunc) { return nil, nil }
+
 // NewResolverReader is not needed on linux (spike L2).
 func NewResolverReader() func() ([]netip.Addr, error) { return nil }
 

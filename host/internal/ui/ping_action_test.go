@@ -20,6 +20,7 @@ import (
 // fakeService returns canned ping results for the requested ids.
 type fakeService struct {
 	results      map[string]app.PingResult
+	pingErr      error
 	calls        [][]string
 	selected     string
 	removed      []string
@@ -30,6 +31,8 @@ type fakeService struct {
 	cfgOut       []app.ConfigEntry
 	statusOut    *observe.Listing
 	stopped      []string
+	stopOutcome  string // what a stop request came to; "" is stopped
+	stopErr      error
 	connectedRef string
 	connOut      *fakeConn
 	connErr      error
@@ -38,22 +41,29 @@ type fakeService struct {
 	selErr       error
 	refreshed    []string // subscription refs passed to RefreshSubscription
 	refreshedAll int      // times RefreshAll was called
-	exportPath   string   // the path the last ExportLog was asked for
-	exportLines  []string // the lines it was handed
-	exportErr    error
-	addErr       error
-	undoBack     int
-	undoErr      error
-	detail       *domain.Server
-	detailErr    error
-	edited       app.EditServerInput
-	editRes      app.EditResult
-	editErr      error
-	subDetail    app.SubscriptionSummary
-	subDetailErr error
-	subEdited    app.EditSubscriptionInput
-	subEditErr   error
-	tunOK        bool
+	// What a refresh answers, and the subscriptions and routing a reload reads.
+	refreshRes    *app.RefreshResult
+	refreshAllRes []app.RefreshOutcome
+	refreshErr    error
+	subsOut       []app.SubscriptionSummary
+	routingStored string
+	routingErr    error
+	exportPath    string   // the path the last ExportLog was asked for
+	exportLines   []string // the lines it was handed
+	exportErr     error
+	addErr        error
+	undoBack      int
+	undoErr       error
+	detail        *domain.Server
+	detailErr     error
+	edited        app.EditServerInput
+	editRes       app.EditResult
+	editErr       error
+	subDetail     app.SubscriptionSummary
+	subDetailErr  error
+	subEdited     app.EditSubscriptionInput
+	subEditErr    error
+	tunOK         bool
 	// The mode-3 controls: what the state read and the watch answer, and how
 	// often Retry and Restore were asked for and what they returned.
 	tunState   privileged.TUNInfo
@@ -73,6 +83,8 @@ type fakeService struct {
 	profSelected string
 	profCleared  int
 	profCreated  string
+	profMade     app.ProfileSummary // what CreateProfile and ForkProfile return
+	profEdits    []app.EditProfileInput
 	profForked   [2]string // {ref, name}
 	profRenamed  [2]string // {ref, name}
 	profRemoved  []string
@@ -132,15 +144,19 @@ func (f *fakeService) RemoveSubscriptions(refs []string) (app.RemoveSubscription
 	return f.subRemoveRes, f.subRemoveErr
 }
 
-func (f *fakeService) RefreshSubscription(_ context.Context, ref string) error {
+func (f *fakeService) RefreshSubscription(_ context.Context, ref string) (*app.RefreshResult, error) {
 	f.refreshed = append(f.refreshed, ref)
-	return nil
+	return f.refreshRes, f.refreshErr
 }
 
-func (f *fakeService) RefreshAll(_ context.Context) error {
+func (f *fakeService) RefreshAll(_ context.Context) ([]app.RefreshOutcome, error) {
 	f.refreshedAll++
-	return nil
+	return f.refreshAllRes, f.refreshErr
 }
+
+func (f *fakeService) ListSubscriptions() ([]app.SubscriptionSummary, error) { return f.subsOut, nil }
+
+func (f *fakeService) RoutingMode() (string, error) { return f.routingStored, f.routingErr }
 
 func (f *fakeService) SetConfig(name, value string) error {
 	f.configSet = [2]string{name, value}
@@ -254,14 +270,47 @@ func (f *fakeService) ClearProfile() error {
 	return f.profErr
 }
 
-func (f *fakeService) CreateProfile(name string) error {
+func (f *fakeService) CreateProfile(name string) (app.ProfileSummary, error) {
 	f.profCreated = name
-	return f.profErr
+	return f.profMade, f.profErr
 }
 
-func (f *fakeService) ForkProfile(ref, name string) error {
+func (f *fakeService) ForkProfile(ref, name string) (app.ProfileSummary, error) {
 	f.profForked = [2]string{ref, name}
-	return f.profErr
+	return f.profMade, f.profErr
+}
+
+// EditProfile applies the change to profDetail the way the store does, so a page
+// that goes on from the answer goes on from what would be stored.
+func (f *fakeService) EditProfile(ref string, in app.EditProfileInput) (app.ProfileDetail, error) {
+	f.profEdits = append(f.profEdits, in)
+	if f.profErr != nil {
+		return app.ProfileDetail{}, f.profErr
+	}
+	d := &f.profDetail
+	lists := map[string]*[]string{
+		"proxy domain": &d.ProxyDomains, "proxy geosite": &d.ProxyGeosite, "proxy geoip": &d.ProxyGeoIP,
+		"direct domain": &d.DirectDomains, "direct geosite": &d.DirectGeosite, "direct geoip": &d.DirectGeoIP,
+		"block domain": &d.BlockDomains, "block geosite": &d.BlockGeosite, "block geoip": &d.BlockGeoIP,
+	}
+	for _, e := range in.Rules {
+		list := lists[e.Bucket+" "+e.Kind]
+		kept := []string{}
+		for _, v := range *list {
+			if v != e.Value {
+				kept = append(kept, v)
+			}
+		}
+		if !e.Remove {
+			kept = append(kept, e.Value)
+		}
+		*list = kept
+	}
+	if in.Final != nil {
+		d.Final = *in.Final
+	}
+	d.ID, d.Rules = ref, len(rowsOf(*d))
+	return *d, nil
 }
 
 func (f *fakeService) RenameProfile(ref, name string) error {
@@ -307,12 +356,19 @@ func (f *fakeService) Status() (*observe.Listing, error) { return f.statusOut, n
 
 func (f *fakeService) StopSession(_ context.Context, ref string, _ time.Duration) (*app.StopOutcome, error) {
 	f.stopped = append(f.stopped, ref)
-	return &app.StopOutcome{SessionID: ref, Outcome: "accepted"}, nil
+	if f.stopErr != nil {
+		return nil, f.stopErr
+	}
+	out := f.stopOutcome
+	if out == "" {
+		out = "stopped"
+	}
+	return &app.StopOutcome{SessionID: ref, Outcome: out}, nil
 }
 
 func (f *fakeService) SetRoutingMode(mode string) error {
 	f.routingSet = mode
-	return nil
+	return f.routingErr
 }
 
 func (f *fakeService) Connect(_ context.Context, ref string, mode int, routing string) (Conn, error) {
@@ -336,7 +392,13 @@ type fakeConn struct {
 	statsUp   int64
 	statsDown int64
 	statsOK   bool
+	// check is what Check answers, a session that cannot be asked unless a test
+	// says otherwise; checks counts the questions.
+	check  app.CheckResult
+	checks int
 }
+
+func (c *fakeConn) Check(context.Context) app.CheckResult { c.checks++; return c.check }
 
 func newFakeConn(server string) *fakeConn {
 	return &fakeConn{meta: ConnMeta{Server: server, Core: "sing-box", ID: "sess-" + server, Endpoints: []string{"socks5://127.0.0.1:1080"}}, events: make(chan ConnEvent, 16)}
@@ -374,15 +436,15 @@ func (f *fakeService) SelectServer(ref string) (*domain.Server, error) {
 	return &domain.Server{ID: ref}, nil
 }
 
-func (f *fakeService) Ping(_ context.Context, refs []string, _ time.Duration) ([]app.PingResult, error) {
+func (f *fakeService) PingEach(_ context.Context, refs []string, result func(app.PingResult), sent func()) error {
 	f.calls = append(f.calls, refs)
-	out := make([]app.PingResult, 0, len(refs))
 	for _, id := range refs {
 		if r, ok := f.results[id]; ok {
-			out = append(out, r)
+			result(r)
 		}
 	}
-	return out, nil
+	sent()
+	return f.pingErr
 }
 
 func pingModel(svc Service) tea.Model {
@@ -415,7 +477,7 @@ func TestPingFocusedShowsProgressThenResult(t *testing.T) {
 	// Run the command and feed its result back.
 	msg := runCmd(cmd)
 	next, _ = next.Update(msg)
-	if !strings.Contains(next.(Model).render(), "42ms") {
+	if !strings.Contains(next.(Model).render(), "42 ms") {
 		t.Errorf("latency not shown:\n%s", next.(Model).render())
 	}
 	if len(svc.calls) != 1 || svc.calls[0][0] != "1" {
@@ -489,10 +551,24 @@ func TestLatencyCell(t *testing.T) {
 	m.latency["dn"] = app.PingResult{Error: "unreachable"}
 	m.latency["ne"] = app.PingResult{Error: "no endpoint"}
 	m.pinging["pg"] = true
-	cases := map[string]string{"ok": "7ms", "to": "timeout", "dn": "down", "ne": "no addr", "pg": "...", "never": dash}
+	m.latency["fast"] = app.PingResult{OK: true}
+	m.latency["slow"] = app.PingResult{OK: true, LatencyMs: 300}
+	m.latency["bad"] = app.PingResult{OK: true, LatencyMs: 1000}
+	cases := map[string]struct {
+		text string
+		tone tone
+	}{
+		"ok": {"7 ms", toneText}, "fast": {"<1 ms", toneText}, "slow": {"300 ms", toneWarn}, "bad": {"1000 ms", toneBad},
+		"to": {"timeout", toneBad}, "dn": {"down", toneBad}, "ne": {"no addr", toneBad}, "pg": {"...", toneBusy},
+		"never": {dash, toneDim},
+	}
 	for id, want := range cases {
-		if got := m.latencyCell(id); got != want {
-			t.Errorf("latencyCell(%q) = %q, want %q", id, got, want)
+		if got, tone := m.latencyCell(app.ServerSummary{ID: id}); got != want.text || tone != want.tone {
+			t.Errorf("latencyCell(%q) = %q, %d, want %+v", id, got, tone, want)
 		}
+	}
+	// A check opens a TCP connection, which says nothing about a UDP server.
+	if got, _ := m.latencyCell(app.ServerSummary{ID: "dn", Protocol: "hysteria2", UDP: true}); got != "udp" {
+		t.Errorf("a UDP server reads %q", got)
 	}
 }

@@ -1,7 +1,7 @@
- Traffic is blocked: the capture stopped. Nothing leaves this Mac until you     
+ Traffic is blocked: the capture stopped. Nothing leaves this computer until you
  retry or restore.                                                              
                                                                                 
- Restore failed — the filter is still up. Run `noctis recover` to try again.    
+ Restore failed - the filter is still up. Run `noctis recover` to try again.    
                                                                                 
  the anchor would not flush                                                     
                                                                                 
@@ -21,4 +21,4 @@
                                                                                 
                                                                                 
                                                                                 
- [Restore network  R]   [Retry  ↵]                                              
+ [Restore network  R]   [Retry  Enter]                                          

@@ -1,10 +1,10 @@
  5e55i0n1                                                                       
                                                                                 
-  surface: socks                                                                
+  id: 5e55i0n1                                                                  
+  opened by: noctis run                                                         
   core: sing-box                                                                
-  mode: 0                                                                       
+  reach: Local proxy                                                            
   state: active                                                                 
-                                                                                
                                                                                 
                                                                                 
                                                                                 

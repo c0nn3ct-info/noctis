@@ -1,24 +1,24 @@
- Commands                                                                       
- > |                                                                            
+ Commands                                                                  1/25 
+ >                                                                              
                                                                                 
-> Servers                             1                                         
-  Routes                              2                                         
-  Traffic                             3                                         
-  Log                                 4                                         
-  Tunnels                             5                                         
-  Settings                            6                                         
-  Connect to the focused server       ↵                                         
-  Add servers or a subscription       a                                         
-  Edit server                         e                                         
-  Ping server                         p                                         
-  Refresh subscription                r                                         
-  Change system mode                  m                                         
-  Disconnect                          x                                         
-  Server details                      o                                         
-  Copy share link                     y                                         
-  Remove server                       d                                         
-  Undo the last removal               u                                         
-  Filter servers                      /                                         
-  Keyboard help                       ?                                         
-  Quit                                q                                         
- [Close  esc]   [Run  ↵]                                                        
+ > Enter   Connect to the selected server                                       
+   f       Find the fastest server                                              
+   m       Choose what goes through the server                                  
+   a       Add a subscription or servers                                        
+   /       Find servers by name, country or protocol                            
+   s       Sort servers by latency                                              
+   p       Check the selected server                                            
+   r       Refresh the subscription                                             
+   o       Show details                                                         
+   e       Edit the selected server                                             
+   d       Remove the selected server                                           
+   u       Undo the last removal                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+ [Close  esc]   [Run  Enter]                                                    

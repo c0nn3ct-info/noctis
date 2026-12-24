@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -26,7 +27,9 @@ type ScopedRoute struct {
 
 // PinFunc adds the pin for the resolvers a capture routes, if one is needed. It
 // returns nil with no error when nothing needed pinning, and an error when the
-// pin could not be made or the route was already there (not ours, left alone).
+// pin could not be made or the route was already there (not ours, left alone). A
+// route returned next to an error was added and could not be checked: it is ours
+// to record and to remove like any other.
 type PinFunc func(resolvers []netip.Addr) (*ScopedRoute, error)
 
 // UnpinFunc removes a route a PinFunc added, and checks that it went.
@@ -73,43 +76,20 @@ func GatewayPin(route Runner) (PinFunc, UnpinFunc) {
 		if dm == nil || im == nil || dm[1] != addr.String() || im[1] != iface {
 			return false, nil
 		}
-		fm := routeFlags.FindStringSubmatch(out)
-		if fm == nil {
-			return false, nil
-		}
-		flags := map[string]bool{}
-		for _, f := range strings.Split(fm[1], ",") {
-			flags[f] = true
-		}
+		flags := flagsOf(out)
 		return flags["STATIC"] && !flags["LLINFO"] && !flags["WASCLONED"], nil
 	}
 	pin := func(resolvers []netip.Addr) (*ScopedRoute, error) {
 		if len(resolvers) == 0 {
 			return nil, nil
 		}
-		out, errOut, err := route(ctx, "", "-n", "get", "default")
+		gw, iface, err := defaultGateway(ctx, route)
 		if err != nil {
-			return nil, fmt.Errorf("route -n get default: %w: %s", err, strings.TrimSpace(errOut))
+			return nil, err
 		}
-		gm, im := routeGateway.FindStringSubmatch(out), routeIface.FindStringSubmatch(out)
-		if gm == nil || im == nil || !physIface.MatchString(im[1]) || utunName.MatchString(im[1]) {
+		if !gw.IsValid() || !slices.Contains(resolvers, gw) {
 			return nil, nil
 		}
-		gw, err := netip.ParseAddr(gm[1])
-		if err != nil || gw.Zone() != "" {
-			return nil, nil
-		}
-		gw = gw.Unmap()
-		found := false
-		for _, r := range resolvers {
-			if r == gw {
-				found = true
-			}
-		}
-		if !found {
-			return nil, nil
-		}
-		iface := im[1]
 		exists := fmt.Errorf("a route for %s scoped to %s already exists, so it is not ours and is left as it is", gw, iface)
 		if there, err := present(gw, iface); err != nil {
 			return nil, err
@@ -117,19 +97,24 @@ func GatewayPin(route Runner) (PinFunc, UnpinFunc) {
 			return nil, exists
 		}
 		host := netip.PrefixFrom(gw, gw.BitLen()).String()
-		out, errOut, err = route(ctx, "", "-n", "add", "-net", host, "-interface", iface, "-ifscope", iface, "-cloning")
+		out, errOut, err := route(ctx, "", "-n", "add", "-net", host, "-interface", iface, "-ifscope", iface, "-cloning")
 		if err != nil {
 			return nil, fmt.Errorf("route add %s scoped to %s: %w: %s", host, iface, err, strings.TrimSpace(errOut))
 		}
 		if strings.Contains(out+errOut, "File exists") {
 			return nil, exists
 		}
+		pinned := &ScopedRoute{Address: gw.String(), Interface: iface, Added: true}
 		if there, err := present(gw, iface); err != nil {
-			return nil, err
+			// The output is all there is to go by: a refusal is printed as an error.
+			if strings.TrimSpace(errOut) != "" || !strings.Contains(out, "add net") {
+				return nil, fmt.Errorf("route add %s scoped to %s: %s: %w", host, iface, strings.TrimSpace(out+errOut), err)
+			}
+			return pinned, fmt.Errorf("the route for %s scoped to %s was added and could not be checked: %w", host, iface, err)
 		} else if !there {
 			return nil, fmt.Errorf("route add %s scoped to %s did not take: %s", host, iface, strings.TrimSpace(out+errOut))
 		}
-		return &ScopedRoute{Address: gw.String(), Interface: iface, Added: true}, nil
+		return pinned, nil
 	}
 	unpin := func(r ScopedRoute) error {
 		// A route this broker did not add is not its to delete, whatever a record says.

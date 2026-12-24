@@ -1,0 +1,24 @@
+ noctis               [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
+--------------------------------------------------------------------------------
+ * Connected to nl-ams-1 - testing                              [Disconnect  x] 
+   Local proxy: only apps set to socks5://127.0.0.1:1080 go through it          
+   c copies the address - m changes what goes through it                        
+--------------------------------------------------------------------------------
+  SUBSCRIPTIONS  |  2 servers                                                   
+  acme       (2) |    NAME      LATENCY  STATE        PROTOCOL   TRANSPORT      
+  Manual     (2) | >* nl-ams-1        -  testing      vless      -              
+                 |    jp-tyo-3        -  unsupported  trojan     -              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+--------------------------------------------------------------------------------
+ x disconnect  c copy address  m reach  f fastest  / find  ? help  q quit   1/2 

@@ -1,9 +1,9 @@
   [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
 ------------------------------------------------------------
-  NAME      PROTOCOL   TRANSPORT  LATENCY  STATE            
-> nl-ams-1  vless      -                -  idle             
-  jp-tyo-3  trojan     -                -  unsupp           
-                                                            
+ < acme > 1/2 - 2 servers                                   
+   NAME      LATENCY  STATE        PROTOCOL   TRANSPORT     
+>  nl-ams-1        -               vless      -             
+   jp-tyo-3        -  unsupported  trojan     -             
                                                             
                                                             
                                                             
@@ -11,4 +11,4 @@
                                                             
                                                             
 ------------------------------------------------------------
- not connected · mode 0  ↵ connect  a add  p ping       1/2 
+ Not connected - Local proxy  Enter connect  ? help  q quit 

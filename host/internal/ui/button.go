@@ -12,8 +12,10 @@ import (
 // controls with their key written into the label, not a sentence about which
 // key to press. The order is secondary first, primary last, and the colour says
 // which is which — green is the safe or expected choice, red the consequential
-// one. A destructive dialog swaps them, so the green button is the way out and
-// the red one is what you came to do; its modal border turns red too.
+// one, and a plain fill a way out that costs nothing. A destructive dialog swaps
+// them, so the green button is the way out and the red one is what you came to
+// do; its modal border turns red too. Red is kept for that: a Cancel drawn in it
+// made every form look like a warning.
 //
 // The flat path has no fill to colour with, so it brackets each button instead.
 // Both paths render the same words, which is what the theme test checks.
@@ -24,6 +26,7 @@ type btnVariant int
 const (
 	btnGreen btnVariant = iota // the safe or expected choice
 	btnRed                     // the consequential one
+	btnQuiet                   // a control that is there without asking to be pressed
 )
 
 // button is one control in an overlay footer. token is the key a click
@@ -92,6 +95,15 @@ func (m Model) buttonAt(x, y int) (button, bool) {
 // buttons is the footer for the overlay that is open, or nil for one that only
 // reads (help and the detail panel close on any key and say so in a line).
 func (m Model) buttons() []button {
+	out := m.overlayButtons()
+	for i := range out {
+		out[i].key = m.keyName(out[i].key)
+	}
+	return out
+}
+
+// overlayButtons is buttons before their keys are named for this terminal.
+func (m Model) overlayButtons() []button {
 	switch {
 	case m.confirm == confirmQuit:
 		return []button{
@@ -102,11 +114,6 @@ func (m Model) buttons() []button {
 		return []button{
 			{"n", m.cat.T("tui.btn.cancel"), "n", btnGreen},
 			{"y", m.cat.T("tui.btn.remove"), "y", btnRed},
-		}
-	case m.confirm == confirmSystemMode:
-		return []button{
-			{"n", m.cat.T("tui.btn.cancel"), "n", btnGreen},
-			{"y", m.cat.T("tui.btn.turnOn"), "y", btnRed},
 		}
 	case m.confirm == confirmRestoreTUN:
 		return []button{
@@ -122,12 +129,12 @@ func (m Model) buttons() []button {
 		return m.tunButtons()
 	case m.editing:
 		return []button{
-			{"esc", m.cat.T("tui.btn.cancel"), "esc", btnRed},
-			{"^s", m.cat.T("tui.btn.apply"), "^s", btnGreen},
+			{"esc", m.cat.T("tui.btn.cancel"), "esc", btnQuiet},
+			{"↵", m.cat.T("tui.btn.save"), "↵", btnGreen},
 		}
 	case m.adding:
 		return []button{
-			{"esc", m.cat.T("tui.btn.cancel"), "esc", btnRed},
+			{"esc", m.cat.T("tui.btn.cancel"), "esc", btnQuiet},
 			{"↵", m.cat.T("tui.btn.add"), "↵", btnGreen},
 		}
 	case m.renaming:
@@ -136,12 +143,30 @@ func (m Model) buttons() []button {
 			save = "tui.btn.export"
 		}
 		return []button{
-			{"esc", m.cat.T("tui.btn.cancel"), "esc", btnRed},
+			{"esc", m.cat.T("tui.btn.cancel"), "esc", btnQuiet},
 			{"↵", m.cat.T(save), "↵", btnGreen},
+		}
+	case m.ruleForm.open:
+		save := "tui.btn.add"
+		if m.ruleForm.from != nil {
+			save = "tui.btn.save"
+		}
+		return []button{
+			{"esc", m.cat.T("tui.btn.cancel"), "esc", btnQuiet},
+			{"↵", m.cat.T(save), "↵", btnGreen},
+		}
+	case m.picking:
+		choose := "tui.btn.choose"
+		if m.pickFor != "" {
+			choose = "tui.btn.connect"
+		}
+		return []button{
+			{"esc", m.cat.T("tui.btn.cancel"), "esc", btnQuiet},
+			{"↵", m.cat.T(choose), "↵", btnGreen},
 		}
 	case m.palette:
 		return []button{
-			{"esc", m.cat.T("tui.btn.close"), "esc", btnRed},
+			{"esc", m.cat.T("tui.btn.close"), "esc", btnQuiet},
 			{"↵", m.cat.T("tui.btn.run"), "↵", btnGreen},
 		}
 	}
@@ -158,7 +183,7 @@ func (m Model) destructive() bool { return m.confirm != confirmNone || m.tunModa
 func (m Model) buttonRowFlat(buttons []button) string {
 	parts := make([]string, 0, len(buttons))
 	for _, b := range buttons {
-		parts = append(parts, "["+b.text()+"]")
+		parts = append(parts, m.drawButton(b))
 	}
 	return strings.Join(parts, "   ")
 }
@@ -170,11 +195,22 @@ func (m Model) buttonRowFlat(buttons []button) string {
 func (m Model) buttonRowRich(buttons []button) string {
 	parts := make([]string, 0, len(buttons))
 	for _, b := range buttons {
-		style := m.rs.btnGreen
-		if b.variant == btnRed {
-			style = m.rs.btnRed
-		}
-		parts = append(parts, style.Render(b.text()))
+		parts = append(parts, m.drawButton(b))
 	}
 	return strings.Join(parts, "   ")
+}
+
+// drawButton is one button as the path in use draws it.
+func (m Model) drawButton(b button) string {
+	if !m.rich {
+		return "[" + b.text() + "]"
+	}
+	style := m.rs.btnGreen
+	switch b.variant {
+	case btnRed:
+		style = m.rs.btnRed
+	case btnQuiet:
+		style = m.rs.btnQuiet
+	}
+	return style.Render(b.text())
 }

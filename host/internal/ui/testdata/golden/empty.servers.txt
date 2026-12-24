@@ -1,17 +1,17 @@
- noctis · not connect [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
+ noctis               [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
 --------------------------------------------------------------------------------
                                                                                 
   No servers yet                                                                
                                                                                 
-  Press a to add one — paste a vless://, vmess://, ss:// or trojan:// share     
-  link.                                                                         
-  A subscription's servers appear here once `noctis subs add` has fetched it.   
+  a     Add servers: a subscription address or share links (vless://,           
+        vmess://, trojan://, ss:// and others).                                 
+  f     Find the fastest of them.                                               
+  Enter Connect. The first time, noctis asks what is to go through the server:  
+        one app, the system or the whole machine.                               
                                                                                 
-                                                                                
-                                                                                
-                                                                                
-                                                                                
-                                                                                
+  A link pasted straight into this window opens the form with the link in it.   
+  noctis does not supply servers. The link comes from your provider, or from a  
+  server of your own.                                                           
                                                                                 
                                                                                 
                                                                                 
@@ -20,5 +20,5 @@
                                                                                 
                                                                                 
 --------------------------------------------------------------------------------
- not connected · mode 0 (m to change, Enter to connect)                         
- ↵ connect  a add  p ping  r refresh  x stop  / filter  ? help  q quit          
+ Not connected - Local proxy                                                    
+ a add  m reach  ? help  q quit                                                 

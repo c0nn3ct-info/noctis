@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"noctis/internal/compile"
@@ -17,6 +18,23 @@ const (
 	oldSingBoxText = "NaïveProxy needs sing-box 1.13 or newer"
 	naiveMode3Text = "NaïveProxy does not run in system mode yet: the system install carries sing-box without the cronet library"
 )
+
+// coreOS is the system the cores are looked for as: linux, except on a Windows
+// host, whose fake cores are .exe files that a search as another system does
+// not find. cronetFile is the library's name there.
+func coreOS() string {
+	if runtime.GOOS == "windows" {
+		return "windows"
+	}
+	return "linux"
+}
+
+func cronetFile() string {
+	if coreOS() == "windows" {
+		return "libcronet.dll"
+	}
+	return "libcronet.so"
+}
 
 func naiveApp(t *testing.T, goos string) (*App, string) {
 	t.Helper()
@@ -32,7 +50,7 @@ func naiveApp(t *testing.T, goos string) (*App, string) {
 // without it dies at launch with a line about a missing library. The session
 // says what is missing and what to do, before anything starts.
 func TestUpNaiveNeedsTheCronetLibrary(t *testing.T) {
-	a, dir := naiveApp(t, "linux")
+	a, dir := naiveApp(t, coreOS())
 	_, err := a.Up(context.Background(), UpInput{Ref: "Naive"})
 	if err == nil || err.Error() != noCronetText {
 		t.Fatalf("without the library: %v", err)
@@ -44,7 +62,7 @@ func TestUpNaiveNeedsTheCronetLibrary(t *testing.T) {
 		t.Errorf("a refused start left a session: %+v", l.Entries)
 	}
 
-	if err := os.WriteFile(filepath.Join(dir, "libcronet.so"), []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, cronetFile()), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	r, err := a.Up(context.Background(), UpInput{Ref: "Naive"})
@@ -60,15 +78,17 @@ func TestUpNaiveNeedsTheCronetLibrary(t *testing.T) {
 
 func TestUpNaiveLibraryByOS(t *testing.T) {
 	// macOS builds link cronet in; Windows names the library differently.
-	a, dir := naiveApp(t, "darwin")
-	r, err := a.Up(context.Background(), UpInput{Ref: "Naive"})
-	if err != nil {
-		t.Fatalf("darwin: %v", err)
+	if runtime.GOOS != "windows" {
+		a, _ := naiveApp(t, "darwin")
+		r, err := a.Up(context.Background(), UpInput{Ref: "Naive"})
+		if err != nil {
+			t.Fatalf("darwin: %v", err)
+		}
+		r.Stop(context.Background())
+		<-r.Done()
 	}
-	r.Stop(context.Background())
-	<-r.Done()
 
-	a, dir = naiveApp(t, "windows")
+	a, dir := naiveApp(t, "windows")
 	if err := os.WriteFile(filepath.Join(dir, "libcronet.so"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +100,7 @@ func TestUpNaiveLibraryByOS(t *testing.T) {
 // A server on another protocol never looks for the library.
 func TestUpOtherProtocolsIgnoreCronet(t *testing.T) {
 	a, _ := upApp(t, "sing-box")
-	a.Cores.GOOS = "linux"
+	a.Cores.GOOS = coreOS()
 	r, err := a.Up(context.Background(), UpInput{Ref: "Frankfurt"})
 	if err != nil {
 		t.Fatal(err)
@@ -95,13 +115,13 @@ func TestUpOtherProtocolsIgnoreCronet(t *testing.T) {
 // whether or not the library is there.
 func TestModeThreeRefusesNaive(t *testing.T) {
 	a, conn := mode3App(t)
-	a.Cores.GOOS = "linux"
+	a.Cores.GOOS = coreOS()
 	if _, err := a.AddServers([]string{naiveLink}); err != nil {
 		t.Fatal(err)
 	}
 	for _, withLibrary := range []bool{false, true} {
 		if withLibrary {
-			if err := os.WriteFile(filepath.Join(a.Cores.InstallDirs[0], "libcronet.so"), []byte("x"), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(a.Cores.InstallDirs[0], cronetFile()), []byte("x"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -122,7 +142,7 @@ func TestModeThreeRefusesNaive(t *testing.T) {
 // the version, not a reinstall of the same old build. The extension orders it
 // the same way.
 func TestUpNaiveChecksTheVersionBeforeTheLibrary(t *testing.T) {
-	a, dir := naiveApp(t, "linux")
+	a, dir := naiveApp(t, coreOS())
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

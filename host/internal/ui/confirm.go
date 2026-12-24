@@ -30,16 +30,23 @@ func (m Model) confirmQuestion() string {
 	case confirmRemoveSub:
 		return m.cat.N("tui.confirm.sub", m.confirmCount, "name", m.confirmName)
 	case confirmQuit:
-		return m.cat.T("tui.confirm.quit", "name", m.confirmName, "mode", m.connMeta.Mode)
+		return m.quitQuestion()
 	case confirmRestoreTUN, confirmQuitRestore:
 		return m.cat.T("tui.tun.restoreWarn")
-	case confirmSystemMode:
-		if m.pendingSystemMode == 3 {
-			return m.cat.T("tui.confirm.tunMode")
-		}
-		return m.cat.T("tui.confirm.systemMode")
 	}
 	return ""
+}
+
+// quitQuestion says what leaving does to the session that is up, which depends on
+// how far it reaches.
+func (m Model) quitQuestion() string {
+	switch m.connMeta.Mode {
+	case 2:
+		return m.cat.T("tui.confirm.quit.system", "name", m.confirmName)
+	case 3:
+		return m.cat.T("tui.confirm.quit.machine", "name", m.confirmName)
+	}
+	return m.cat.T("tui.confirm.quit.local", "name", m.confirmName)
 }
 
 // wrapWidth breaks a sentence into lines no wider than w, on spaces. A question

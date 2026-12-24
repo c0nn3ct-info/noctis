@@ -72,7 +72,7 @@ func portSetting(help string, put func(*store.Preferences, int), cur func(*store
 		set: func(p *store.Preferences, v string) error {
 			n, err := strconv.Atoi(v)
 			if err != nil || n < 0 || n > 65535 {
-				return errors.New("must be a port from 0 to 65535 (0 picks a free one)")
+				return errors.New("must be a port from 0 to 65535 (0 is the one noctis picked)")
 			}
 			put(p, n)
 			return nil
@@ -119,17 +119,19 @@ func init() {
 		func(p *store.Preferences) string { return boolStr(p.Motion) })
 	reg("library", "clipboard", boolSetting("let the interface's y copy a server's share link, credentials included, to the clipboard", func(p *store.Preferences, b bool) { p.Clipboard = b }),
 		func(p *store.Preferences) string { return boolStr(p.Clipboard) })
-	reg("connection", "fetchRoute", oneOf("how a subscription request leaves the machine", []string{"auto", "direct", "tunnel"}, func(p *store.Preferences, v string) { p.FetchRoute = v }),
+	reg("library", "fetchRoute", oneOf("how a subscription request leaves the machine: directly, through the running connection (refused when there is none), or auto: directly, and through the connection when the panel does not answer", []string{"auto", "direct", "tunnel"}, func(p *store.Preferences, v string) { p.FetchRoute = v }),
 		func(p *store.Preferences) string { return orAutoStr(p.FetchRoute) })
-	reg("connection", "defaultMode", oneOf("the system mode `up` uses by default", []string{"0", "2", "3"}, func(p *store.Preferences, v string) { n, _ := strconv.Atoi(v); p.DefaultMode = n }),
+	reg("connection", "defaultMode", oneOf("the system mode `up` and the interface start with: 0 (a listener only), 2 (the system proxy) or 3 (TUN)", []string{"0", "2", "3"}, func(p *store.Preferences, v string) { n, _ := strconv.Atoi(v); p.DefaultMode = n }),
 		func(p *store.Preferences) string { return strconv.Itoa(p.DefaultMode) })
+	reg("connection", "testConnection", boolSetting("ask for one page through the server after connecting, and every few minutes, to say whether it answers and which address sites see",
+		func(p *store.Preferences, b bool) { p.NoConnectionCheck = !b }), func(p *store.Preferences) string { return boolStr(!p.NoConnectionCheck) })
 	reg("connection", "tun.ipv6Policy", oneOf("how mode 3 (TUN) handles IPv6: carry it through the tunnel or block it", []string{"proxy", "block"}, func(p *store.Preferences, v string) { p.TUN.IPv6Policy = v }),
 		func(p *store.Preferences) string { return orDefaultStr(p.TUN.IPv6Policy, "proxy") })
 	reg("connection", "tun.lanPolicy", oneOf("how mode 3 (TUN) handles local addresses: follow the routing rules or bypass the tunnel", []string{"respect-rules", "bypass"}, func(p *store.Preferences, v string) { p.TUN.LANPolicy = v }),
 		func(p *store.Preferences) string { return orDefaultStr(p.TUN.LANPolicy, "respect-rules") })
-	reg("connection", "socksPort", portSetting("the listener port modes 2 and 3 hold (0 picks a free one)",
+	reg("connection", "socksPort", portSetting("the port the local proxy listens on (0 is the one noctis picked the first time and uses since)",
 		func(p *store.Preferences, n int) { p.Ports.SOCKS = n }, func(p *store.Preferences) int { return p.Ports.SOCKS }), nil)
-	reg("connection", "httpPort", portSetting("xray's http listener port (0 picks a free one)",
+	reg("connection", "httpPort", portSetting("xray's http listener port (0 is the one noctis picked the first time and uses since)",
 		func(p *store.Preferences, n int) { p.Ports.HTTP = n }, func(p *store.Preferences) int { return p.Ports.HTTP }), nil)
 }
 

@@ -1,0 +1,17 @@
+ noctis               [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
+--------------------------------------------------------------------------------
+  SUBSCRIPTIONS  |  2 servers                                                   
+  acme       (2) |    NAME      LATENCY  STATE        PROTOCOL   TRANSPORT      
+  Manual     (2) | >* nl-ams-1        -  connected    vless      -              
+                 |    jp-tyo-3        -  unsupported  trojan     -              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+--------------------------------------------------------------------------------
+ Connected to nl-ams-1 - System proxy  x disconnect  ? help  q quit         1/2 

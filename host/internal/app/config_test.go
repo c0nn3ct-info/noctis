@@ -42,6 +42,7 @@ func TestConfigGetSetRoundTrip(t *testing.T) {
 		{"preferredCore", "xray"},
 		{"speedUnit", "bits"},
 		{"showLatency", "false"},
+		{"testConnection", "false"},
 		{"theme", "light"},
 		{"defaultMode", "2"},
 		{"tun.ipv6Policy", "block"},

@@ -57,8 +57,9 @@ func TestRichEmitsANSIAndRules(t *testing.T) {
 func TestRichConnectingStatus(t *testing.T) {
 	m := richModel(80, 24)
 	m.connecting = true
-	if !strings.Contains(stripped(m), "connecting") {
-		t.Errorf("connecting status not in header:\n%s", stripped(m))
+	m.connectID = "1"
+	if !strings.Contains(stripped(m), "Connecting to one") {
+		t.Errorf("the card does not say what it is connecting to:\n%s", stripped(m))
 	}
 }
 
@@ -72,13 +73,13 @@ func TestRichErrorStatus(t *testing.T) {
 
 func TestRichKeybarFilter(t *testing.T) {
 	m := richModel(80, 24)
-	m.filtering, m.filter = true, "on"
-	if !strings.Contains(stripped(m), "/ on_") || !strings.Contains(stripped(m), "esc clear") {
+	m.filtering, m.filter, m.filterInput = true, "on", newInput("on", false)
+	if !strings.Contains(stripped(m), "/ on") || !strings.Contains(stripped(m), "esc clear") {
 		t.Errorf("filtering prompt not in keybar:\n%s", stripped(m))
 	}
 	m.filtering = false
-	// Held, it is a chip on the tab strip and the hints stay on the keybar.
-	if !strings.Contains(stripped(m), "⌕ on") {
+	// Held, it stays in sight and the hints come back to the keybar.
+	if !strings.Contains(stripped(m), "/on") {
 		t.Errorf("held filter chip missing:\n%s", stripped(m))
 	}
 	if !strings.Contains(stripped(m), "a add") {
@@ -147,8 +148,10 @@ func TestRichSettingFieldModal(t *testing.T) {
 		WithSize(80, 24).WithConfig([]app.ConfigEntry{{Name: "socksPort", Value: "1080", Help: "port"}})
 	m.screen = ScreenSettings
 	m.renaming, m.renameKind, m.renameID, m.renameInput = true, renameLogPath, "", newInput("noctis-log.txt", false)
-	if !strings.Contains(stripped(m), "socksPort") {
-		t.Errorf("setting field modal missing name:\n%s", stripped(m))
+	out := stripped(m)
+	// The setting is named in words, and the layer over it by what it does.
+	if !strings.Contains(out, "Proxy port") || !strings.Contains(out, "Export the log") {
+		t.Errorf("setting field modal missing name:\n%s", out)
 	}
 }
 

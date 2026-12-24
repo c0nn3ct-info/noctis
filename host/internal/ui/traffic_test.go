@@ -127,7 +127,7 @@ func TestFmtRate(t *testing.T) {
 func TestTrafficBodyNoSession(t *testing.T) {
 	m := plainModel()
 	m.screen = ScreenTraffic
-	if !strings.Contains(m.render(), "No session") {
+	if !strings.Contains(m.render(), "Nothing is connected") {
 		t.Errorf("traffic screen without a session:\n%s", m.render())
 	}
 }
@@ -147,7 +147,7 @@ func TestTrafficBodyUnsupportedXray(t *testing.T) {
 	m.screen = ScreenTraffic
 	m.conn = newFakeConn("one")
 	m.connMeta = ConnMeta{Core: "xray"}
-	if !strings.Contains(m.render(), "reports no traffic") {
+	if !strings.Contains(m.render(), "does not report traffic") {
 		t.Errorf("xray traffic screen:\n%s", m.render())
 	}
 }
@@ -258,7 +258,7 @@ func TestCapRows(t *testing.T) {
 		t.Errorf("nothing to cap: %v", got)
 	}
 	got := m.capRows(rows, 3)
-	if len(got) != 3 || got[2] != "… 2 more" {
+	if len(got) != 3 || got[2] != "and 2 more" {
 		t.Errorf("capRows = %v", got)
 	}
 	if got := m.capRows(rows, 0); len(got) != 1 || !strings.Contains(got[0], "more") {

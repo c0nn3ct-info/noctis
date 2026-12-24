@@ -179,3 +179,24 @@ record states it.
   no interface binding and work). Settled by ADR 0006: while mode 3 holds the machine the
   system's DNS points at the capture, through a service entry of the broker's own, so the
   unscoped lookup no longer meets the bound resolver.
+
+## Amendment (2026-12-23): the system's own route to the gateway is put back
+
+"Measured" above says the router's own interface host route, replaced by sing-box, "came
+back with the ARP entry after the core ended". Only the ARP entry came back. macOS keeps
+`GW/32 link#N UCS IF` for the default gateway; sing-box's add of the same /32 finds it,
+deletes it and adds its own, and nothing brings the first one back when the core ends:
+configd adds it when the interface is configured. On most networks the subnet's route
+covers for it. Where the gateway is outside the subnet (an address with a /32 mask) that
+route is the only way to it, and the machine was left with no network after every session
+until it joined the network again (measured in a macOS 27.3.1 guest).
+
+The broker reads the route before a capture that is about to replace it, keeps it in the
+tun.json record (`GatewayRoute`), and adds it again on every path that ends the capture,
+after the core's own route is gone and before the filter opens. It does nothing when the
+default gateway is another one by then, since the system made its own routes for that
+network, or when the route is there already. A route that will not go back is reported with
+the command that adds it and holds nothing. The lookup is `route -n get -net GW/32`, which,
+unlike a lookup of the host, does not match the neighbour entry. A resolver's static route
+of the `-host` kind is a different key and is not replaced; one added as a /32 network
+(another VPN's, say) still would be, and is not put back.

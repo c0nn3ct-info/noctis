@@ -101,34 +101,35 @@ func TestOverlayClickElsewhere(t *testing.T) {
 	}
 }
 
-// The editor's Apply is a ctrl chord, and a click on it presses that chord.
-func TestEditorApplyButtonClick(t *testing.T) {
+// A click on the editor's Save does what its key does.
+func TestEditorSaveButtonClick(t *testing.T) {
 	svc := &fakeService{}
 	m := buttonModel(false).WithService(svc)
 	m = m.buildEditor(&domain.Server{ID: "1", Name: "one", Protocol: "vless", Host: "h", Port: 443, UUID: "u"})
+	m = m.paste("-more")
 	var x, y int
 	var ok bool
 	for row := 0; row < m.height && !ok; row++ {
 		for col := 0; col < m.width; col++ {
-			if b, hit := m.buttonAt(col, row); hit && b.token == "^s" {
+			if b, hit := m.buttonAt(col, row); hit && b.token == "↵" {
 				x, y, ok = col, row, true
 				break
 			}
 		}
 	}
 	if !ok {
-		t.Fatalf("no Apply button:\n%s", m.render())
+		t.Fatalf("no Save button:\n%s", m.render())
 	}
 	_, cmd := tea.Model(m).Update(tea.MouseClickMsg{Button: tea.MouseLeft, X: x, Y: y})
 	if cmd == nil {
-		t.Fatal("clicking Apply did nothing")
+		t.Fatal("clicking Save did nothing")
 	}
 	runCmd(cmd)
-	if svc.edited.Name == nil || *svc.edited.Name != "one" {
-		t.Errorf("Apply sent %v", derefStr(svc.edited.Name))
+	if svc.edited.Name == nil || *svc.edited.Name != "one-more" {
+		t.Errorf("Save sent %v", derefStr(svc.edited.Name))
 	}
 	// The row the buttons are on is the one the renderer drew them on.
-	if !strings.Contains(strings.Split(m.render(), "\n")[y], "Apply") {
+	if !strings.Contains(strings.Split(m.render(), "\n")[y], "Save") {
 		t.Errorf("the button row is not where the click found it: row %d", y)
 	}
 }

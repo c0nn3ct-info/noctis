@@ -1,12 +1,12 @@
  Edit server                                                                              
                                                                                           
- ▸ name         nl-ams-1                                                                  
-   protocol     vless  · read-only                                                        
+ > name         [nl-ams-1]                                                                
+   protocol     vless  - read-only                                                        
    address      nl.example.net                                                            
    port         443                                                                       
    uuid         ************************************                                      
-   transport    ws  · read-only                                                           
-   security     tls  · read-only                                                          
+   transport    ws  - read-only                                                           
+   security     tls  - read-only                                                          
                                                                                           
                                                                                           
                                                                                           
@@ -21,4 +21,4 @@
                                                                                           
                                                                                           
                                                                                           
- [Cancel  esc]   [Apply  ^s]                                                              
+ [Cancel  esc]   [Save  Enter]                                                            

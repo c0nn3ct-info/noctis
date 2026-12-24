@@ -36,6 +36,9 @@ var (
 // NewGatewayPin has nothing to pin off darwin; nil pins none.
 func NewGatewayPin() (PinFunc, UnpinFunc) { return nil, nil }
 
+// NewGatewayRoute has no route to put back off darwin; nil does nothing.
+func NewGatewayRoute() (FindGatewayRouteFunc, RestoreGatewayRouteFunc) { return nil, nil }
+
 // NewResolverReader has no resolver list to read off darwin; nil reads none.
 func NewResolverReader() func() ([]netip.Addr, error) { return nil }
 

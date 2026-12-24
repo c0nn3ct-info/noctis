@@ -78,8 +78,11 @@ func TestHelpEntriesInRegistry(t *testing.T) {
 		reg[lk{a.label, a.titleKey}] = true
 	}
 	nav := map[string]bool{"↑↓ / jk": true, "home/end": true, "1-6": true}
-	check := func(entries []helpEntry) {
-		for _, e := range entries {
+	check := func(g helpGroup) {
+		if got := i18n.Default.T(g.captionKey); got == "" || strings.HasPrefix(got, "[") {
+			t.Errorf("help caption %q does not resolve: %q", g.captionKey, got)
+		}
+		for _, e := range g.entries {
 			if nav[e.key] {
 				continue
 			}
@@ -89,8 +92,10 @@ func TestHelpEntriesInRegistry(t *testing.T) {
 		}
 	}
 	check(globalHelp)
-	for _, s := range []Screen{ScreenServers, ScreenRoutes, ScreenTraffic, ScreenLog, ScreenTunnels, ScreenSettings} {
-		check(screenHelp(s))
+	for _, s := range []Screen{ScreenServers, ScreenRoutes, ScreenTraffic, ScreenLog, ScreenTunnels, ScreenSettings, screenRules} {
+		for _, g := range screenHelp(s) {
+			check(g)
+		}
 	}
 }
 
@@ -98,7 +103,7 @@ func TestHelpEntriesInRegistry(t *testing.T) {
 func TestRegistryScreensValid(t *testing.T) {
 	for _, a := range actionList() {
 		for _, s := range a.screens {
-			if s < ScreenServers || s > screenCount {
+			if (s < ScreenServers || s > screenCount) && s != screenRules {
 				t.Errorf("action %q references invalid screen %d", a.id, s)
 			}
 		}

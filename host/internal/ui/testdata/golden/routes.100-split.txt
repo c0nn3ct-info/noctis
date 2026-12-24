@@ -1,17 +1,17 @@
- noctis · not connected · mode 0 (m to ch 1 Servers [2 Routes] 3 Traffic 4 Log 5 Tunnels 6 Settings 
+ noctis                                   1 Servers [2 Routes] 3 Traffic 4 Log 5 Tunnels 6 Settings 
 ----------------------------------------------------------------------------------------------------
-    NAME                          SOURCE         RULES                |  default                    
-> * default                       user              12                |                             
-    work                          imported          40                |   source: user              
-    direct-all                    system             0                |   rules: 12                 
-                                                                      |   final: proxy              
+ Through the server    G everything   *R by profile    D nothing                                    
+ The rules of "default" decide; other sites go through the server.                                  
+                                                                                                    
+   NAME                              SOURCE        RULES              |  default                    
+>* default                           own              12              |                             
+   work                              subscription     40              |   source: own               
+   direct-all                        built in          0              |   rules: 12                 
+                                                                      |   rest: through the server  
                                                                       |   in use                    
                                                                       |                             
                                                                       |  RULES                      
-                                                                      |   reading the rules…        
-                                                                      |                             
-                                                                      |                             
-                                                                      |                             
+                                                                      |   reading the rules...      
                                                                       |                             
                                                                       |                             
                                                                       |                             
@@ -20,5 +20,5 @@
                                                                       |                             
                                                                       |                             
 ----------------------------------------------------------------------------------------------------
- not connected · mode 0 (m to change, Enter to connect) · routing: rules                            
- ↵ use  a new  e rename  f fork  d remove  o details  ? help  q quit  G global  R rules         1/3 
+ Not connected - Local proxy                                                                        
+ Enter stop using  right rules  a new  i import  e rename  d remove  ? help  q quit             1/3 

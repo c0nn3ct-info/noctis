@@ -1,4 +1,4 @@
- The capture ended — traffic is no longer tunnelled.                            
+ The capture ended - traffic is no longer tunnelled.                            
                                                                                 
                                                                                 
                                                                                 
@@ -21,4 +21,4 @@
                                                                                 
                                                                                 
                                                                                 
- [Disconnect  x]   [Retry  ↵]                                                   
+ [Disconnect  x]   [Retry  Enter]                                               

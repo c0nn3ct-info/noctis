@@ -16,9 +16,9 @@ import (
 
 // These run on a Windows machine. The SCM ones need an elevated
 // administrator; they create, start, stop and delete a throwaway service,
-// noctis-broker-test, never touching noctis-broker.
+// noctis-service-test, never touching noctis-broker.
 
-const testServiceName = "noctis-broker-test"
+const testServiceName = "noctis-service-test"
 
 // The portable quoting is windows.EscapeArg, and the portable splitting is
 // CommandLineToArgvW, word for word.
@@ -135,7 +135,7 @@ func TestWindowsPlatformOnTheSCM(t *testing.T) {
 	}
 	p := testPlatform()
 	// A broker-shaped line first, to read the arguments back.
-	want := BrokerArgs{Program: exe, Endpoint: `\\.\pipe\noctis-broker-test`, State: `C:\ProgramData\Noctis Test`,
+	want := BrokerArgs{Program: exe, Endpoint: `\\.\pipe\noctis-service-test`, State: `C:\ProgramData\Noctis Test`,
 		Owners: []string{"S-1-5-21-1-2-3-1001"}, Core: `C:\Program Files\Noctis\x\sing-box.exe`, Digest: strings.Repeat("ab", 32)}
 	line := WindowsCommandLine([]string{want.Program, "--endpoint", want.Endpoint, "--state", want.State, "--owner", want.Owners[0],
 		"--capture-core", want.Core, "--capture-digest", want.Digest})

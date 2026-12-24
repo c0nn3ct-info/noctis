@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -434,5 +435,97 @@ func TestPrivateWriteWhereDescriptorsAreRefused(t *testing.T) {
 	})
 	if err := WriteAtomic(filepath.Join(t.TempDir(), "f"), nil, FilePerm); !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
 		t.Errorf("err = %v, want access denied", err)
+	}
+}
+
+// A handle without FILE_SHARE_DELETE, as an antivirus or os.Open holds one,
+// refuses the replace and the removal for as long as it is open.
+func TestReplaceAndRemoveWaitForAHeldFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.json")
+	hold := func(p string, d time.Duration) (closed chan struct{}) {
+		t.Helper()
+		f, err := os.Open(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		closed = make(chan struct{})
+		time.AfterFunc(d, func() { _ = f.Close(); close(closed) })
+		return closed
+	}
+	write := func(p, s string) {
+		t.Helper()
+		if err := os.WriteFile(p, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write(path, "old")
+	hold(path, 60*time.Millisecond)
+	if err := WriteAtomic(path, []byte("new"), FilePerm); err != nil {
+		t.Fatalf("replace under a passing handle: %v", err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "new" {
+		t.Fatalf("read %q", b)
+	}
+	hold(path, 60*time.Millisecond)
+	if err := RemoveFile(path); err != nil {
+		t.Fatalf("remove under a passing handle: %v", err)
+	}
+	tree := filepath.Join(dir, "session")
+	if err := os.Mkdir(tree, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(tree, "config.json"), "{}")
+	hold(filepath.Join(tree, "config.json"), 60*time.Millisecond)
+	if err := RemoveTree(tree); err != nil {
+		t.Fatalf("remove a directory under a passing handle: %v", err)
+	}
+	if _, err := os.Stat(tree); !os.IsNotExist(err) {
+		t.Fatalf("the directory is still there: %v", err)
+	}
+
+	// One that stays is an error, after a bounded wait.
+	defer func(d time.Duration) { heldFor = d }(heldFor)
+	heldFor = 30 * time.Millisecond
+	write(path, "old")
+	closed := hold(path, 500*time.Millisecond)
+	if err := WriteAtomic(path, []byte("new"), FilePerm); err == nil {
+		t.Fatal("replaced a file that is held")
+	}
+	if err := RemoveFile(path); !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+		t.Fatalf("removing a file that is held: %v", err)
+	}
+	<-closed
+	if b, _ := os.ReadFile(path); string(b) != "old" {
+		t.Fatalf("a refused replace left %q", b)
+	}
+	// Absent is told at once, as os.Remove tells it.
+	if err := RemoveFile(filepath.Join(dir, "none")); !os.IsNotExist(err) {
+		t.Fatalf("removing what is not there: %v", err)
+	}
+}
+
+// noctis's own readers do not stand in the way at all.
+func TestAReaderDoesNotHoldTheFile(t *testing.T) {
+	defer func(d time.Duration) { heldFor = d }(heldFor)
+	heldFor = 0
+	path := filepath.Join(t.TempDir(), "a.json")
+	if err := WriteAtomic(path, []byte("one"), FilePerm); err != nil {
+		t.Fatal(err)
+	}
+	f, err := openShared(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := RemoveFile(path); err != nil {
+		t.Fatalf("remove while a reader has it open: %v", err)
+	}
+	if _, err := openShared(path); !os.IsNotExist(err) {
+		t.Fatalf("opening what is gone: %v", err)
+	}
+	if _, err := openShared("a\x00b"); err == nil {
+		t.Fatal("a name with a NUL opened")
 	}
 }

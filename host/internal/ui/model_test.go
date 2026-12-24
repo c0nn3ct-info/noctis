@@ -16,6 +16,12 @@ func plainModel() Model {
 	return New(i18n.Default, prof).WithSize(80, 24)
 }
 
+// render is the frame as it reaches the terminal, the cursor's marker taken out.
+func (m Model) render() string {
+	frame, _, _, _ := takeCursor(m.draw())
+	return frame
+}
+
 func keyPress(s string) tea.KeyPressMsg {
 	if s == "ctrl+c" {
 		return tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
@@ -63,7 +69,7 @@ func TestModelScreenSwitch(t *testing.T) {
 	// Screen 3 (Traffic) renders its own content now.
 	m, _ = m.Update(keyPress("3"))
 	out := m.(Model).render()
-	if !strings.Contains(out, "[3 Traffic]") || !strings.Contains(out, "No session") {
+	if !strings.Contains(out, "[3 Traffic]") || !strings.Contains(out, "Nothing is connected") {
 		t.Errorf("traffic screen:\n%s", out)
 	}
 }
@@ -157,22 +163,21 @@ func TestHeaderStatusShown(t *testing.T) {
 	m.conn = newFakeConn("nl-ams-1")
 	m.connMeta = m.conn.Meta()
 	out := m.render()
-	if !strings.Contains(out, "CONNECTED") || !strings.Contains(out, "nl-ams-1") {
+	if !strings.Contains(out, "Connected to nl-ams-1") || !strings.Contains(out, "nl-ams-1") {
 		t.Errorf("connected status not shown:\n%s", out)
 	}
 }
 
-// A mode-3 session has no listener for apps: the header and the Tunnels
-// screen say the machine is captured where the address would be.
+// A mode-3 session has no listener for apps: the status says how far it reaches
+// and no screen gives an address.
 func TestModeThreeShowsCapturedNotAnEndpoint(t *testing.T) {
 	m := plainModel()
 	m.conn = newFakeConn("nl-ams-1")
 	m.connMeta = ConnMeta{Server: "nl-ams-1", Mode: 3, Endpoints: []string{"socks5://127.0.0.1:41001"}}
-	captured := i18n.Default.T("tui.status.captured")
-	if got := m.headerStatus(); !strings.Contains(got, captured) || strings.Contains(got, "41001") {
+	if got := m.headerStatus(); !strings.Contains(got, "Whole machine") || strings.Contains(got, "41001") {
 		t.Errorf("mode-3 header = %q", got)
 	}
-	if got := m.firstEndpoint(); got != captured {
+	if got := m.firstEndpoint(); got != dash {
 		t.Errorf("mode-3 tunnels address = %q", got)
 	}
 	if out := m.render(); strings.Contains(out, "41001") {

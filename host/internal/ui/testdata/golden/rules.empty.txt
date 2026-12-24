@@ -1,0 +1,24 @@
+ noctis               1 Servers [2 Routes] 3 Traffic 4 Log 5 Tunnels 6 Settings 
+--------------------------------------------------------------------------------
+ Rules of "direct-all" - not in use, R uses it                                  
+ No rules yet: every site goes directly. Press a to add one.                    
+                                                                                
+   SITE                                              GOES                       
+>  every other site                                  directly                   
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+--------------------------------------------------------------------------------
+ Not connected - Local proxy                                                    
+ a add site  space reroute  R use profile  esc back  ? help  q quit         1/1 

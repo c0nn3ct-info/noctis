@@ -1,10 +1,8 @@
  Add servers                                                                    
                                                                                 
- share link: vless://demo|                                                      
+ link: vless://demo                                                             
                                                                                 
- tab: add a subscription instead                                                
-                                                                                
-                                                                                
+ 1 share link.                                                                  
                                                                                 
                                                                                 
                                                                                 
@@ -21,4 +19,6 @@
                                                                                 
                                                                                 
                                                                                 
- [Cancel  esc]   [Add  ↵]                                                       
+                                                                                
+                                                                                
+ [Cancel  esc]   [Add  Enter]                                                   

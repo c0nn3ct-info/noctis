@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -20,12 +21,12 @@ func (restoredModel) RestoredOnQuit() bool { return true }
 func TestUISaysARestoreOnTheWayOut(t *testing.T) {
 	sandbox(t)
 	withTTY(t, true, nil)
-	runProgram = func(m tea.Model) (tea.Model, error) { return restoredModel{m}, nil }
+	runProgram = func(m tea.Model, _ <-chan os.Signal) (tea.Model, error) { return restoredModel{m}, nil }
 	out, _, code := exec(t, "ui")
 	if code != exitOK || !strings.Contains(out, "Network restored") {
 		t.Errorf("exit %d, out %q", code, out)
 	}
-	runProgram = func(m tea.Model) (tea.Model, error) { return m, nil }
+	runProgram = func(m tea.Model, _ <-chan os.Signal) (tea.Model, error) { return m, nil }
 	if out, _, _ := exec(t, "ui"); strings.Contains(out, "Network restored") {
 		t.Errorf("an ordinary quit said a restore: %q", out)
 	}
@@ -43,7 +44,7 @@ func (forcedModel) ForcedRestoreOnQuit() bool { return true }
 func TestUISaysHowAForcedQuitRestored(t *testing.T) {
 	sandbox(t)
 	withTTY(t, true, nil)
-	runProgram = func(m tea.Model) (tea.Model, error) { return forcedModel{m}, nil }
+	runProgram = func(m tea.Model, _ <-chan os.Signal) (tea.Model, error) { return forcedModel{m}, nil }
 	old := tunReleased
 	t.Cleanup(func() { tunReleased = old })
 	for _, c := range []struct {
@@ -65,5 +66,28 @@ func TestUISaysHowAForcedQuitRestored(t *testing.T) {
 	tunReleased = old
 	if out, _, _ := exec(t, "ui"); !strings.Contains(out, "Restore failed") {
 		t.Errorf("a forced quit with no release: %q", out)
+	}
+}
+
+// leftModel is a program that ended with its session still up.
+type leftModel struct {
+	tea.Model
+	stopped *int
+}
+
+func (m leftModel) StopSession() { *m.stopped++ }
+
+// However the interface ended, a session it left behind is stopped: a core that
+// outlives it keeps the system proxy pointed at itself.
+func TestUIStopsWhatItLeftBehind(t *testing.T) {
+	for _, runErr := range []error{nil, errors.New("the terminal is gone")} {
+		sandbox(t)
+		withTTY(t, true, func(tea.Model) error { return nil })
+		stopped := 0
+		runProgram = func(m tea.Model, _ <-chan os.Signal) (tea.Model, error) { return leftModel{m, &stopped}, runErr }
+		exec(t, "ui")
+		if stopped != 1 {
+			t.Errorf("ended with %v: the session was stopped %d times", runErr, stopped)
+		}
 	}
 }

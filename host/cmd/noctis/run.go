@@ -23,8 +23,8 @@ var runStdin = os.Stdin
 func runRun(e *env, fs *flag.FlagSet, args []string) error {
 	server := fs.String("server", "", e.cat.T("cli.opt.runServer"))
 	core := fs.String("core", "", e.cat.T("cli.opt.compileCore"))
-	port := fs.Int("port", 0, e.cat.T("cli.opt.upPort"))
-	httpPort := fs.Int("http-port", 0, e.cat.T("cli.opt.upHTTPPort"))
+	port := fs.Int("port", 0, e.cat.T("cli.opt.runPort"))
+	httpPort := fs.Int("http-port", 0, e.cat.T("cli.opt.runHTTPPort"))
 	rest, err := e.parseThrough(fs, args)
 	if err != nil {
 		return err

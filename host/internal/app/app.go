@@ -32,6 +32,8 @@ type App struct {
 	// Subs fetches subscription URLs. Tests plant one that does not touch
 	// the network.
 	Subs Fetcher
+	// SubsVia is the same through a running session's SOCKS listener.
+	SubsVia func(socks string) Fetcher
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 	// Cores is the machine the core lookups run against.
@@ -99,7 +101,8 @@ func Open(opts Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &App{Dirs: dirs, Cat: cat, Store: store.Open(dirs.Data), Subs: subs.NewClient(nil), Cores: core.OSEnv()}, nil
+	return &App{Dirs: dirs, Cat: cat, Store: store.Open(dirs.Data), Cores: core.OSEnv(),
+		Subs: subs.NewClient(), SubsVia: func(socks string) Fetcher { return subs.NewClientVia(socks) }}, nil
 }
 
 // T renders a catalog message.

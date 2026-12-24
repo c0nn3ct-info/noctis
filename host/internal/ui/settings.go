@@ -77,6 +77,9 @@ func (m Model) settingsSections() []settingsSection {
 		byGroup[g] = append(byGroup[g], e)
 	}
 	sort.Strings(extra)
+	for _, fields := range byGroup {
+		sort.SliceStable(fields, func(i, j int) bool { return settingRank(fields[i].Name) < settingRank(fields[j].Name) })
+	}
 	out := make([]settingsSection, 0, len(order)+len(extra))
 	for _, g := range append(order, extra...) {
 		if fields := byGroup[g]; len(fields) > 0 {
@@ -84,6 +87,24 @@ func (m Model) settingsSections() []settingsSection {
 		}
 	}
 	return out
+}
+
+// settingOrder is the settings as a form lists them: in each section what is
+// changed most first, and what one machine in a hundred needs last. A setting not
+// named here comes after, under its own name's order.
+var settingOrder = []string{
+	"defaultMode", "socksPort", "testConnection", "preferredCore", "httpPort", "bindInterface", "tun.ipv6Policy", "tun.lanPolicy",
+	"showLatency", "fetchRoute", "keepServerOnSubscriptionDrop", "clipboard",
+	"theme", "color", "glyphs", "motion", "mouse", "speedUnit", "language",
+}
+
+func settingRank(name string) int {
+	for i, s := range settingOrder {
+		if s == name {
+			return i
+		}
+	}
+	return len(settingOrder)
 }
 
 func hasString(list []string, v string) bool {
@@ -130,14 +151,12 @@ func (m Model) settingsKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	if m.screen != ScreenSettings {
 		return m, nil, false
 	}
-	if m.setEditing {
-		return m.settingsEditKey(k)
-	}
 	secs := m.settingsSections()
 	if len(secs) == 0 {
 		return m, nil, false
 	}
 	fields := m.settingsFields()
+	k = asCommand(k)
 	switch k.String() {
 	case "ctrl+s":
 		return m.saveSettings()
@@ -191,6 +210,11 @@ func (m Model) settingsKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			// Escape drops the draft, one layer at a time (§5.4): the first press
 			// clears the unsaved edits, and only then does it leave.
 			m.setEdits, m.setErr = nil, ""
+			m.say(m.cat.T("tui.settings.dropped"))
+			return m, nil, true
+		}
+		if m.setPane == paneFields {
+			m.setPane = paneSections
 			return m, nil, true
 		}
 	}
@@ -230,9 +254,7 @@ func (m Model) settingsEditKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.setDraft(e.Name, m.setInput.value)
 		return m, nil, true
 	}
-	next, changed := m.setInput.key(k)
-	m.setInput = next
-	_ = changed
+	m.setInput, _ = m.setInput.key(k)
 	return m, nil, true
 }
 
@@ -283,7 +305,7 @@ func (m Model) settingsDirty() bool { return len(m.setEdits) > 0 }
 // several was refused.
 func (m Model) saveSettings() (tea.Model, tea.Cmd, bool) {
 	if !m.settingsDirty() {
-		m.flash, m.flashErr = m.cat.T("tui.settings.clean"), false
+		m.say(m.cat.T("tui.settings.clean"))
 		return m, nil, true
 	}
 	names := make([]string, 0, len(m.setEdits))
@@ -298,104 +320,99 @@ func (m Model) saveSettings() (tea.Model, tea.Cmd, bool) {
 	return m, m.saveSettingsCmd(edits), true
 }
 
-// settingsBody is the form: the section list, then the focused section's fields.
-// render, when given, paints it for the rich path.
-func (m Model) settingsBody(w, h int, rs *richStyles) []string {
+// The words a setting goes by. The configuration names are written for a config
+// file; on a form a setting has a title, a value in words, and a sentence on what
+// it does. A setting added without them still shows, under its own name.
+
+func (m Model) settingTitle(name string) string {
+	if m.cat.Has("tui.set." + name) {
+		return m.cat.T("tui.set." + name)
+	}
+	return name
+}
+
+func (m Model) settingWord(name, value string) string {
+	if m.cat.Has("tui.setval." + name + "." + value) {
+		return m.cat.T("tui.setval." + name + "." + value)
+	}
+	return present.Line(value)
+}
+
+func (m Model) settingHelp(e app.ConfigEntry) string {
+	if m.cat.Has("tui.sethelp." + e.Name) {
+		return m.cat.T("tui.sethelp." + e.Name)
+	}
+	return e.Help
+}
+
+// pref is a stored preference as the interface last read it; "" when unknown.
+func (m Model) pref(name string) string {
+	for i := range m.config {
+		if m.config[i].Name == name {
+			return m.config[i].Value
+		}
+	}
+	return ""
+}
+
+// settingsBody is the form: the section list, then the focused section's fields,
+// h lines tall at most.
+func (m Model) settingsBody(w, h int) []string {
 	secs := m.settingsSections()
 	if len(secs) == 0 {
-		if rs != nil {
-			return m.emptyRich(w, m.emptyConfig())
-		}
-		return m.emptyFlat(w, m.emptyConfig())
+		return m.emptyLines(w, m.nothing("tui.empty.settings", "tui.empty.settings.why"))
 	}
-	paint := func(pick func(richStyles) styleFn, s string) string {
-		if rs == nil {
-			return s
-		}
-		return pick(*rs)(s)
-	}
-	dim := func(s string) string {
-		return paint(func(r richStyles) styleFn { return func(v string) string { return r.dim.Render(v) } }, s)
-	}
-	text := func(s string) string {
-		return paint(func(r richStyles) styleFn { return func(v string) string { return r.text.Render(v) } }, s)
-	}
-	title := func(s string) string {
-		return paint(func(r richStyles) styleFn { return func(v string) string { return r.title.Render(v) } }, s)
-	}
-	sel := func(s string) string {
-		return paint(func(r richStyles) styleFn {
-			return func(v string) string { return r.rowSel.Render(r.title.Render(v)) }
-		}, s)
-	}
-
 	sideW := settingsSideW
 	if w < sideW+3+settingsMinForm {
 		sideW = 0 // too narrow for two panes: the sections become a chip line
 	}
-	formW := w - sideW - 4
-	if formW < 12 {
-		formW = 12
-	}
-
-	var side []string
-	if sideW > 0 {
-		for i, s := range secs {
-			label := padCol(m.cat.T("tui.group."+s.group), sideW-2, false)
-			switch {
-			case i == m.setSection && m.setPane == paneSections:
-				side = append(side, sel("▸ "+label))
-			case i == m.setSection:
-				side = append(side, title("▸ "+label))
-			default:
-				side = append(side, dim("  "+label))
-			}
-		}
-	}
-
-	rows := m.settingsFormRows(formW, secs, dim, text, title, sel)
 	if sideW == 0 {
 		// One column: the sections as a chip line above the fields.
 		chips := make([]string, 0, len(secs))
 		for i, s := range secs {
 			label := m.cat.T("tui.group." + s.group)
-			if i == m.setSection {
-				chips = append(chips, title("["+label+"]"))
-			} else {
-				chips = append(chips, dim(" "+label+" "))
+			switch {
+			case i == m.setSection && m.setPane == paneSections:
+				chips = append(chips, m.paintRow(true, toneStrong, "["+label+"]"))
+			case i == m.setSection:
+				chips = append(chips, m.paint(toneStrong, "["+label+"]"))
+			default:
+				chips = append(chips, m.paint(toneDim, " "+label+" "))
 			}
 		}
 		out := []string{" " + strings.Join(chips, " "), ""}
-		for _, r := range rows {
+		for _, r := range m.settingsFormRows(w-2, h-2, secs) {
 			out = append(out, " "+r)
 		}
 		return out
 	}
-	// The same divider the servers screen uses between its panes: without it the
-	// sidebar's marker and a focused field's marker read as one column of marks.
-	sep := " " + m.glyphs.VLine() + " "
-	if rs != nil {
-		sep = " " + rs.divider.Render(m.glyphs.VLine()) + " "
+
+	side := make([]string, 0, len(secs))
+	for i, s := range secs {
+		label := padCol(m.cat.T("tui.group."+s.group), sideW-2, false)
+		switch {
+		case i == m.setSection && m.setPane == paneSections:
+			side = append(side, m.selectFlat(true, m.paintRow(true, toneStrong, m.caretMark()+label)))
+		case i == m.setSection:
+			side = append(side, m.paint(toneKey, "  "+label))
+		default:
+			side = append(side, m.paint(toneText, "  "+label))
+		}
 	}
-	// The divider runs the whole height, as it does between the servers panes: a
-	// rule that stops half way reads as the pane ending there.
-	n := maxInt(maxInt(len(side), len(rows)), h)
-	out := make([]string, 0, n)
-	for i := 0; i < n; i++ {
-		l, r := "", ""
-		if i < len(side) {
-			l = side[i]
-		}
-		if i < len(rows) {
-			r = rows[i]
-		}
-		out = append(out, " "+padRich(l, sideW)+sep+r)
+	rows := m.settingsFormRows(w-sideW-4, h, secs)
+	// The same divider the servers screen uses between its panes, the whole way
+	// down: a rule that stops half way reads as the pane ending there.
+	sep := " " + m.glyphs.VLine() + " "
+	if m.rich {
+		sep = m.rs.divider.Render(sep)
+	}
+	left, right := padLines(side, sideW, h), padLines(rows, w-sideW-4, h)
+	out := make([]string, h)
+	for i := range out {
+		out[i] = " " + left[i] + sep + right[i]
 	}
 	return out
 }
-
-// styleFn is one of the rich styles applied to a string.
-type styleFn func(string) string
 
 // settingsSideW and settingsMinForm are the sidebar's width and the narrowest
 // form worth putting beside it.
@@ -405,72 +422,144 @@ const (
 )
 
 // settingsFormRows is the focused section: its caption, then a row per setting —
-// the label, the value as it will be saved, and the one line on what it does.
-func (m Model) settingsFormRows(w int, secs []settingsSection, dim, text, title, sel func(string) string) []string {
+// the title, the value as it will be saved, and under the focused one what it does
+// and the name it goes by in `noctis config`. A section taller than h scrolls to
+// keep the focused setting and its sentence in sight.
+func (m Model) settingsFormRows(w, h int, secs []settingsSection) []string {
 	sec := secs[clamp(m.setSection, 0, len(secs)-1)]
-	out := []string{dim(strings.ToUpper(m.cat.T("tui.group." + sec.group)))}
-	nameW := 30
-	if nameW > w/2 {
-		nameW = w / 2
+	caption := m.paint(toneDim, "  "+strings.ToUpper(m.cat.T("tui.group."+sec.group)))
+	titleW := 0
+	for _, e := range sec.fields {
+		titleW = maxInt(titleW, present.Width(m.settingTitle(e.Name)))
 	}
-	valW := w - nameW - 3
-	if valW < 8 {
-		valW = 8
-	}
+	titleW = minInt(titleW, maxInt(w/2, 12))
+	valW := maxInt(w-titleW-5, 8)
+
+	var rows []string
+	focusTop, focusEnd := 0, 0
 	for i, e := range sec.fields {
 		focused := m.setPane == paneFields && i == clamp(m.setField, 0, len(sec.fields)-1)
-		label := padCol(e.Name, nameW, false)
-		value := m.settingCell(e, valW, focused, dim, text)
-		row := "  " + label + " " + value
-		switch {
-		case focused && m.setEditing:
-			out = append(out, sel("▸ "+padCol(e.Name, nameW, false))+" "+value)
-		case focused:
-			out = append(out, sel("▸ "+padCol(e.Name, nameW, false)+" "+padRich(value, valW)))
-		default:
-			out = append(out, text(row))
-		}
+		_, edited := m.setEdits[e.Name]
+		mark, title := "  ", toneText
 		if focused {
-			// The help belongs under the field it explains, not in a column that
-			// pushes every value out of alignment (§5.7: a permanent label and a
-			// hint for the field).
-			for _, ln := range wrapWidth(e.Help, w-4) {
-				out = append(out, dim("    "+ln))
-			}
-			if m.setErr != "" && m.setErrName == e.Name {
-				out = append(out, "    "+m.settingsErrLine())
+			mark, title, focusTop = m.caretMark(), toneStrong, len(rows)
+		}
+		dirty := " "
+		if edited {
+			dirty = m.cardMark(false)
+		}
+		editing := focused && m.setEditing
+		cell := func(t tone, s string) string { return m.paintRow(focused && !editing, t, s) }
+		row := cell(toneKey, mark) + cell(title, padCol(truncEllipsis(m.settingTitle(e.Name), titleW), titleW, false)) +
+			cell(toneWarn, " "+dirty+" ")
+		if editing {
+			row += m.paint(toneKey, "[") + m.paint(toneText, m.setInput.view(valW-2)) + m.paint(toneKey, "]")
+		} else {
+			row += cell(title, padCol(m.settingCell(e, valW, focused), valW, false))
+		}
+		rows = append(rows, m.selectFlat(focused && !editing, row))
+		if !focused {
+			continue
+		}
+		for _, ln := range wrapWidth(m.settingHelp(e), w-4) {
+			rows = append(rows, "    "+m.paint(toneText, ln))
+		}
+		rows = append(rows, "    "+m.paint(toneDim, truncEllipsis(m.cat.T("tui.settings.name", "name", e.Name), w-4)))
+		if m.setErr != "" && m.setErrName == e.Name {
+			for _, ln := range wrapWidth(m.cat.T("tui.settings.rejected", "error", present.Line(m.setErr)), w-4) {
+				rows = append(rows, "    "+m.paint(toneBad, ln))
 			}
 		}
+		focusEnd = len(rows)
 	}
-	return out
+	page := maxInt(h-1, 1)
+	top := 0
+	if focusEnd > page {
+		top = minInt(focusEnd-page, focusTop)
+	}
+	return append([]string{caption}, rows[top:]...)
 }
 
-// settingCell is how one setting's value is drawn: a switch, a cycle with its
-// arrows, or the text as typed with its cursor while it is being edited.
-func (m Model) settingCell(e app.ConfigEntry, w int, focused bool, dim, text func(string) string) string {
+// settingCell is how one setting's value is drawn: a switch, a choice with the
+// arrows that say it steps, or the text.
+func (m Model) settingCell(e app.ConfigEntry, w int, focused bool) string {
 	v := m.settingValue(e)
 	switch kindOf(e) {
 	case settingToggle:
-		box := "[ ]"
 		if v == "true" {
-			box = "[x]"
+			return "[x] " + m.cat.T("tui.settings.on")
 		}
-		return box
+		return "[ ] " + m.cat.T("tui.settings.off")
 	case settingChoice:
+		word := m.settingWord(e.Name, v)
 		if focused {
-			return "‹ " + v + " ›"
+			return "< " + truncEllipsis(word, w-4) + " >"
 		}
-		return "  " + v
+		return "  " + truncEllipsis(word, w-2)
 	}
-	if focused && m.setEditing {
-		return "[" + m.setInput.view(w-2, nil) + "]"
-	}
-	return truncEllipsis(v, w)
+	return "  " + truncEllipsis(m.settingWord(e.Name, v), w-2)
 }
 
-// settingsErrLine is the rejected value's reason, at the field it belongs to.
-func (m Model) settingsErrLine() string {
-	return m.cat.T("tui.settings.rejected", "error", present.Line(m.setErr))
+// saved takes what the store accepted: the form forgets those drafts, and the ones
+// about the interface itself take effect at once — a theme that changed only after
+// a restart would look like a setting that does nothing.
+func (m Model) saved(edits [][2]string) Model {
+	left := map[string]string{}
+	for k, v := range m.setEdits {
+		left[k] = v
+	}
+	restart, reconnect := false, false
+	for _, e := range edits {
+		name, value := e[0], e[1]
+		if left[name] == value {
+			delete(left, name)
+		}
+		switch name {
+		case "theme":
+			if value == "auto" {
+				restart = true // the terminal is asked for its background at the start
+			} else {
+				m = m.withTheme(value)
+			}
+		case "glyphs":
+			m.profile.Glyphs = present.GlyphUnicode
+			if value == "ascii" {
+				m.profile.Glyphs = present.GlyphASCII
+			}
+			m.glyphs = present.NewGlyphs(m.profile.Glyphs)
+			m = m.withTheme(m.profile.Theme)
+		case "mouse":
+			m.profile.Mouse = value == "true"
+		case "motion":
+			m.profile.Motion = value == "true"
+		case "clipboard":
+			m.clipboard = value == "true"
+		case "color", "language":
+			restart = true
+		case "defaultMode":
+			m.firstTime = false // it has been thought about
+			if m.conn == nil && !m.connecting {
+				m.mode = 0
+				m = m.WithMode(int(value[0] - '0'))
+			}
+		default:
+			for _, f := range m.config {
+				if f.Name == name && f.Group == "connection" {
+					reconnect = m.conn != nil
+				}
+			}
+		}
+	}
+	m.setEdits = left
+	text := m.cat.T("tui.settings.saved")
+	if reconnect {
+		text += " " + m.cat.T("tui.settings.reconnect")
+	}
+	if restart {
+		text += " " + m.cat.T("tui.settings.restart")
+	}
+	m.say(text)
+	return m
 }
 
 // padRich pads a possibly-styled string to w columns, counting glyphs and not

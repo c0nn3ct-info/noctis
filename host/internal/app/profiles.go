@@ -16,11 +16,13 @@ import (
 
 // ProfileSummary is a profile in a list.
 type ProfileSummary struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Source       string `json:"source"` // user | imported | system
-	Active       bool   `json:"active"`
-	Rules        int    `json:"rules"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Source string `json:"source"` // user | imported | system
+	Active bool   `json:"active"`
+	Rules  int    `json:"rules"`
+	// Final is where the traffic no rule matched goes, proxy or direct: what a
+	// session does with it, not the field of that name the extension stores.
 	Final        string `json:"final,omitempty"`
 	ForkedFrom   string `json:"forkedFrom,omitempty"`
 	Subscription string `json:"subscription,omitempty"`
@@ -60,7 +62,7 @@ func summarize(st *store.State, p *store.RoutingProfile) ProfileSummary {
 	s := ProfileSummary{
 		ID: p.ID, Name: p.Name, Source: p.Source,
 		Active: st.Routing.ActiveProfileID == p.ID,
-		Rules:  ruleCount(p.Routing), Final: p.Routing.Final,
+		Rules:  ruleCount(p.Routing), Final: p.Routing.Rest(),
 		ForkedFrom: p.ForkedFromProfileID,
 	}
 	if p.SourceSubscriptionID != "" {
@@ -395,7 +397,7 @@ func (a *App) EditProfile(ref string, in EditProfileInput) (ProfileDetail, error
 			if f != "proxy" && f != "direct" {
 				return fmt.Errorf("%w: %q", ErrBadFinal, *in.Final)
 			}
-			p.Routing.Final = f
+			p.Routing.Unmatched = f
 		}
 		if in.Order != nil {
 			o := strings.TrimSpace(*in.Order)

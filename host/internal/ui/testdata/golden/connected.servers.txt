@@ -1,12 +1,13 @@
- noctis · CONNECTED n [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
+ noctis               [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
 --------------------------------------------------------------------------------
-  SUBSCRIPTIONS  |   NAME      PROTOCOL   TRANSPORT  LATENCY  STATE             
-  acme       (2) | > nl-ams-1  vless      -                -  active            
-  Manual     (2) |   jp-tyo-3  trojan     -                -  unsupp            
-                 |                                                              
-                 |                                                              
-                 |                                                              
-                 |                                                              
+ * Connected to nl-ams-1                                        [Disconnect  x] 
+   Local proxy: only apps set to socks5://127.0.0.1:1080 go through it          
+   c copies the address - m changes what goes through it                        
+--------------------------------------------------------------------------------
+  SUBSCRIPTIONS  |  2 servers                                                   
+  acme       (2) |    NAME      LATENCY  STATE        PROTOCOL   TRANSPORT      
+  Manual     (2) | >* nl-ams-1        -  connected    vless      -              
+                 |    jp-tyo-3        -  unsupported  trojan     -              
                  |                                                              
                  |                                                              
                  |                                                              
@@ -20,5 +21,4 @@
                  |                                                              
                  |                                                              
 --------------------------------------------------------------------------------
- CONNECTED nl-ams-1 · socks5://127.0.0.1:1080 · mode 0                          
- ↵ connect  a add  p ping  r refresh  x stop  / filter  ? help  q quit      1/2 
+ x disconnect  c copy address  m reach  f fastest  / find  ? help  q quit   1/2 

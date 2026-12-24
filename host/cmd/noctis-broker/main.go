@@ -167,6 +167,9 @@ var (
 	tunResolvers = tun.NewResolverReader
 	// tunPinGateway keeps the default gateway reachable when it is a routed resolver.
 	tunPinGateway = tun.NewGatewayPin
+	// tunGatewayRoute puts back the system's own route to that gateway, which the
+	// capture replaces.
+	tunGatewayRoute = tun.NewGatewayRoute
 	// tunDNSOverride points the system's DNS at the capture and puts it back
 	// (nil, nil is none): DHCP's own resolvers are interface-bound and cannot be
 	// routed into it.
@@ -507,6 +510,7 @@ func newTUN(state, runDir string, tf tunFlags, out io.Writer) (*tun.Manager, err
 func tunConfig(state, dir string, tf tunFlags, out io.Writer) tun.ManagerConfig {
 	probe := tunProbe()
 	pin, unpin := tunPinGateway()
+	findGW, restoreGW := tunGatewayRoute()
 	override, restore := tunDNSOverride()
 	// The filter is re-checked on a timer on every system; Linux (nft
 	// monitor) and Windows (WFP change notifications) also have a watcher that
@@ -556,6 +560,9 @@ func tunConfig(state, dir string, tf tunFlags, out io.Writer) tun.ManagerConfig 
 		ReplyRule:     tunReplyRule(),
 		// A killed core's Wintun device goes with the capture's end.
 		ClearCaptureDevice: tunClearDevice(),
+		// The system's own route to the gateway, put back when the capture ends.
+		FindGatewayRoute:    findGW,
+		RestoreGatewayRoute: restoreGW,
 	}
 }
 

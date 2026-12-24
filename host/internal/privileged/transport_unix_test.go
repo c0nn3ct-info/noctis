@@ -641,3 +641,13 @@ func TestTUNWatchDoesNotBlockOtherOwners(t *testing.T) {
 		t.Fatal("the watch did not wake on the change")
 	}
 }
+
+// A socket path the kernel will not bind (longer than sun_path) is an error,
+// not a listener that never answers.
+func TestListenRefusesAPathTheKernelCannotBind(t *testing.T) {
+	dir := socketDir(t)
+	if l, err := Listen(filepath.Join(dir, strings.Repeat("a", 200)+".sock")); err == nil {
+		_ = l.Close()
+		t.Fatal("a path longer than a socket address was bound")
+	}
+}

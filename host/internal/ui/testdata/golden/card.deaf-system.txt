@@ -1,0 +1,24 @@
+ noctis               [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
+--------------------------------------------------------------------------------
+ * No traffic through nl-ams-1                                  [Test again  t] 
+   The server did not accept the REALITY keys                                   
+   x gives programs their network back - f finds another server                 
+--------------------------------------------------------------------------------
+  SUBSCRIPTIONS  |  2 servers                                                   
+  acme       (2) |    NAME      LATENCY  STATE        PROTOCOL   TRANSPORT      
+  Manual     (2) | >* nl-ams-1        -  no traffic   vless      -              
+                 |    jp-tyo-3        -  unsupported  trojan     -              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+--------------------------------------------------------------------------------
+ t test  f fastest  x disconnect  / find  r refresh  ? help  q quit         1/2 

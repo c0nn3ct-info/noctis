@@ -5,6 +5,10 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	xterm "github.com/charmbracelet/x/term"
@@ -17,9 +21,26 @@ import (
 // runProgram runs a Bubble Tea program and hands back the model it ended on. A
 // seam so tests drive the model without a terminal; the default needs a real
 // one.
-var runProgram = func(m tea.Model) (tea.Model, error) {
-	return tea.NewProgram(m).Run()
+var runProgram = func(m tea.Model, hangup <-chan os.Signal) (tea.Model, error) {
+	// The window's title is the shell's, or whatever set it before. A terminal
+	// that keeps a stack of them gets it back at the end; one that does not is
+	// left with none, and names the window itself again.
+	fmt.Fprint(os.Stdout, pushTitle)
+	defer fmt.Fprint(os.Stdout, popTitle)
+	p := tea.NewProgram(m)
+	go func() {
+		if _, ok := <-hangup; ok {
+			p.Send(ui.LeaveMsg{})
+		}
+	}()
+	return p.Run()
 }
+
+// The terminal's title stack (XTWINOPS 22 and 23, the title alone).
+const (
+	pushTitle = "\x1b[22;2t"
+	popTitle  = "\x1b[23;2t"
+)
 
 // tunReleased is what the last mode-3 session's end came to; a seam so a test
 // can say without raising a capture.
@@ -68,13 +89,18 @@ func runUI(e *env, fs *flag.FlagSet, args []string) error {
 	// Ask the terminal what a flag costs before anything measures one (§7).
 	resolveFlagWidth()
 	profile := resolveProfile(a, uiFlags{color: *color, glyphs: *glyphs, theme: *theme, mouse: *mouse, motion: *motion, plain: *plain})
-	m := ui.New(e.cat, profile).WithService(appService{a})
-	tunOK, _ := a.TUNSupported()
+	m := ui.New(e.cat, profile).WithService(appService{a}).WithClock(time.Now()).
+		WithThemeFallback(themeFallback(os.Getenv("COLORFGBG"))).WithAutoLatency(true)
+	tunOK, tunWhy := appService{a}.TUNSupported()
 	if st, err := a.Store.Read(); err == nil {
 		// WithTUN precedes WithMode so a default of mode 3 is honoured only where
 		// TUN can run, and falls back to a listener where it cannot.
-		m = m.WithTUN(tunOK).WithMode(st.Preferences.DefaultMode).WithRouting(string(st.Routing.Mode)).
-			WithClipboard(st.Preferences.Clipboard)
+		m = m.WithTUN(tunOK, tunWhy).WithMode(st.Preferences.DefaultMode).WithRouting(string(st.Routing.Mode)).
+			WithClipboard(st.Preferences.Clipboard).
+			WithFirstConnection(st.Selection.SelectedServerID == "" && st.Preferences.DefaultMode == 0)
+	}
+	if subs, err := a.ListSubscriptions(); err == nil {
+		m = m.WithSubscriptions(subs)
 	}
 	if servers, err := a.ListServers(); err == nil {
 		m = m.WithServers(servers)
@@ -89,14 +115,26 @@ func runUI(e *env, fs *flag.FlagSet, args []string) error {
 		sessions := make([]ui.Session, 0, len(listing.Entries))
 		for _, en := range listing.Entries {
 			sessions = append(sessions, ui.Session{
-				ID: en.Record.SessionID, Surface: en.Record.Surface,
+				ID: en.Record.SessionID, Server: en.Record.Server, Surface: en.Record.Surface,
 				Core: string(en.Record.Core.ID), Mode: en.Record.Mode,
 				Lifecycle: en.Record.Lifecycle, Alive: en.Alive,
 			})
 		}
 		m = m.WithSessions(sessions)
 	}
-	final, err := runProgram(m)
+	// Closing the terminal window is a way of leaving, and the likeliest to happen
+	// with a session up. Unhandled it would kill this process and leave the core
+	// running, with the system proxy pointed at it. The signal is held until the
+	// session is down: a second one must not cut that short.
+	hangup := make(chan os.Signal, 1)
+	signal.Notify(hangup, syscall.SIGHUP)
+	defer signal.Stop(hangup)
+	final, err := runProgram(m, hangup)
+	// The interface stops its session before it leaves; one asked to end from
+	// outside, or that failed, has not.
+	if fm, ok := final.(interface{ StopSession() }); ok {
+		fm.StopSession()
+	}
 	// A blocked capture restored on the way out changed the machine after the
 	// interface stopped drawing it; the terminal it gives back says so.
 	if fm, ok := final.(interface{ RestoredOnQuit() bool }); ok && fm.RestoredOnQuit() {
@@ -113,6 +151,22 @@ func runUI(e *env, fs *flag.FlagSet, args []string) error {
 		}
 	}
 	return err
+}
+
+// themeFallback reads the background out of COLORFGBG ("15;0": the foreground and
+// the background as palette numbers), which rxvt, Konsole and iTerm2 set and a
+// multiplexer passes on. It is what `auto` falls back to when the terminal does
+// not answer; "" is no hint.
+func themeFallback(colorfgbg string) string {
+	at := strings.LastIndexByte(colorfgbg, ';')
+	if at < 0 {
+		return ""
+	}
+	switch colorfgbg[at+1:] {
+	case "7", "15":
+		return "light"
+	}
+	return "dark"
 }
 
 type uiFlags struct {

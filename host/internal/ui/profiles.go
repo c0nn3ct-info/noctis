@@ -19,6 +19,9 @@ import (
 
 // focusedProfile is the profile the cursor is on.
 func (m Model) focusedProfile() (app.ProfileSummary, bool) {
+	if m.rulesOn() {
+		return m.rulesProfile() // the cursor is on its rules
+	}
 	if m.screen != ScreenRoutes || m.cursor < 0 || m.cursor >= len(m.profiles) {
 		return app.ProfileSummary{}, false
 	}
@@ -44,14 +47,60 @@ func (m Model) selectFocusedProfile() (tea.Model, tea.Cmd) {
 	if !ok {
 		return m, nil
 	}
+	return m, m.useProfileCmd(p)
+}
+
+// profileUsedMsg says a profile was put in use, or taken out of it, and what the
+// routing is now: choosing a profile sets the mode as well, and giving one up
+// brings back the mode it replaced.
+type profileUsedMsg struct {
+	name     string
+	used     bool
+	profiles []app.ProfileSummary
+	routing  string
+	err      error
+}
+
+// useProfileCmd toggles whether a profile is in use, off the update loop.
+func (m Model) useProfileCmd(p app.ProfileSummary) tea.Cmd {
 	svc := m.svc
 	if svc == nil {
-		return m, nil
+		return nil
 	}
-	if p.Active {
-		return m, profileCmd(svc.ClearProfile)
+	return func() tea.Msg {
+		msg := profileUsedMsg{name: present.Line(p.Name), used: !p.Active}
+		if p.Active {
+			msg.err = svc.ClearProfile()
+		} else {
+			msg.err = svc.SelectProfile(p.ID)
+		}
+		if msg.err != nil {
+			return msg
+		}
+		if msg.profiles, msg.err = svc.ListProfiles(); msg.err != nil {
+			return msg
+		}
+		msg.routing, msg.err = svc.RoutingMode()
+		return msg
 	}
-	return m, profileCmd(func() error { return svc.SelectProfile(p.ID) })
+}
+
+// profileUsed takes the new profile and the routing that came with it, and
+// restarts a live session so that it follows them.
+func (m Model) profileUsed(msg profileUsedMsg) (tea.Model, tea.Cmd) {
+	if msg.err != nil {
+		m.warn(m.cat.T("tui.flash.routingErr", "error", present.Line(msg.err.Error())))
+		return m, m.reloadCmd()
+	}
+	m.profiles, m.routing = msg.profiles, msg.routing
+	m.routingGen++
+	m.clampCursor()
+	if msg.used {
+		m.say(m.cat.T("tui.flash.profile.used", "name", msg.name))
+	} else {
+		m.say(m.cat.T("tui.flash.profile.unused", "name", msg.name))
+	}
+	return m.reroute()
 }
 
 // askNewProfile opens the field for a new profile's name.
@@ -107,10 +156,10 @@ func (m Model) submitProfileName(value string) (tea.Model, tea.Cmd) {
 	}
 	switch m.renameKind {
 	case renameNewProfile:
-		return m, profileCmd(func() error { return svc.CreateProfile(value) })
+		return m, newProfileCmd(func() (app.ProfileSummary, error) { return svc.CreateProfile(value) })
 	case renameForkedFrom:
 		id := m.renameID
-		return m, profileCmd(func() error { return svc.ForkProfile(id, value) })
+		return m, newProfileCmd(func() (app.ProfileSummary, error) { return svc.ForkProfile(id, value) })
 	case renameProfile:
 		id := m.renameID
 		return m, profileCmd(func() error { return svc.RenameProfile(id, value) })
@@ -127,36 +176,26 @@ func (m Model) removeProfileCmd(id string) tea.Cmd {
 	return profileCmd(func() error { return svc.RemoveProfiles([]string{id}) })
 }
 
-// profileRules is the focused profile's rules for the detail panel, bucket by
-// bucket, each line "bucket kind value". A profile whose rules have not arrived
-// yet says so rather than reading as a profile with none.
+// profileRules is the focused profile's rules for the detail panel: each group's
+// name and the sites under it, in the words the page of rules uses. A profile
+// whose rules have not arrived yet says so rather than reading as one with none.
 func (m Model) profileRules() []string {
 	p, ok := m.focusedProfile()
-	if !ok {
+	if !ok || p.Rules == 0 {
 		return nil
 	}
 	if p.ID != m.profileDetailID {
-		if p.Rules == 0 {
-			return nil
-		}
 		return []string{m.cat.T("tui.profile.loading")}
 	}
-	d := m.profileDetail
 	var out []string
-	add := func(bucketKey, kindKey string, values []string) {
-		for _, v := range values {
-			out = append(out, m.cat.T(bucketKey)+" "+m.cat.T(kindKey)+" "+present.Line(v))
+	to := ""
+	for _, r := range rowsOf(m.profileDetail) {
+		if r.to != to {
+			to = r.to
+			out = append(out, m.cat.T("tui.rules.to."+to))
 		}
+		out = append(out, "  "+r.text())
 	}
-	add("tui.bucket.proxy", "tui.rule.domain", d.ProxyDomains)
-	add("tui.bucket.proxy", "tui.rule.geosite", d.ProxyGeosite)
-	add("tui.bucket.proxy", "tui.rule.geoip", d.ProxyGeoIP)
-	add("tui.bucket.direct", "tui.rule.domain", d.DirectDomains)
-	add("tui.bucket.direct", "tui.rule.geosite", d.DirectGeosite)
-	add("tui.bucket.direct", "tui.rule.geoip", d.DirectGeoIP)
-	add("tui.bucket.block", "tui.rule.domain", d.BlockDomains)
-	add("tui.bucket.block", "tui.rule.geosite", d.BlockGeosite)
-	add("tui.bucket.block", "tui.rule.geoip", d.BlockGeoIP)
 	return out
 }
 

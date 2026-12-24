@@ -1,12 +1,13 @@
-[1;97m noctis · not connect [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings [m
+[1;97m noctis               [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings [m
 [97m────────────────────────────────────────────────────────────────────────────────[m
-  SUBSCRIPTIONS  │   NAME      PROTOCOL   TRANSPORT  LATENCY  STATE             
-[7m  acme       (2) │ > nl-ams-1  vless      -                -  idle              [m
-  Manual     (2) │   jp-tyo-3  trojan     -                -  unsupp            
-                 │                                                              
-                 │                                                              
-                 │                                                              
-                 │                                                              
+ * Not connected                                                   [Connect  ↵] 
+   Local proxy: only apps set to its address, by the rules of «default»         
+   f finds the fastest server in this list · m changes what goes through it     
+[97m────────────────────────────────────────────────────────────────────────────────[m
+  SUBSCRIPTIONS  │  2 servers                                                   
+  acme       (2) │    NAME      LATENCY  STATE        PROTOCOL   TRANSPORT      
+  Manual     (2) │ [7m>  nl-ams-1        -               vless      -              [m
+                 │    jp-tyo-3        -  unsupported  trojan     -              
                  │                                                              
                  │                                                              
                  │                                                              
@@ -20,5 +21,4 @@
                  │                                                              
                  │                                                              
 [97m────────────────────────────────────────────────────────────────────────────────[m
-[97m not connected · mode 0 (m to change, Enter to connect)                         [m
-[97m ↵ connect  a add  p ping  r refresh  x stop  / filter  ? help  q quit      1/2 [m
+[97m ↵ connect  f fastest  a add  m reach  / find  r refresh  ? help  q quit    1/2 [m

@@ -18,7 +18,10 @@ import (
 // without a store or a network. Every method is one the CLI also calls, so the
 // two surfaces cannot drift.
 type Service interface {
-	Ping(ctx context.Context, refs []string, timeout time.Duration) ([]app.PingResult, error)
+	// PingEach measures the connect latency of the servers refs name and reports
+	// each as it answers, from several goroutines; sent is called once, when the
+	// last connect has gone out.
+	PingEach(ctx context.Context, refs []string, result func(app.PingResult), sent func()) error
 	SelectServer(ref string) (*domain.Server, error)
 	RemoveServers(refs []string) (app.RemoveResult, error)
 	AddServers(uris []string) (app.AddResult, error)
@@ -36,6 +39,9 @@ type Service interface {
 	Status() (*observe.Listing, error)
 	StopSession(ctx context.Context, ref string, deadline time.Duration) (*app.StopOutcome, error)
 	SetRoutingMode(mode string) error
+	// RoutingMode is the stored mode, which another process may have changed, and
+	// which choosing a profile changes too.
+	RoutingMode() (string, error)
 	// TUNSupported reports whether mode 3 (TUN) can run here, so the mode cycle
 	// offers it only when it can (§4.4).
 	TUNSupported() (bool, string)
@@ -52,10 +58,14 @@ type Service interface {
 	// last attempt to take the session back to a restarted broker failed
 	// among it; false with no mode-3 session in this process.
 	TUNWatched() (app.TUNWatch, bool)
+	// ListSubscriptions is the subscriptions themselves, with what the panel last
+	// said about them: one that brought no server yet is in no server's row, and
+	// the traffic, the expiry and the last error have nowhere else to come from.
+	ListSubscriptions() ([]app.SubscriptionSummary, error)
 	// RefreshSubscription re-fetches one subscription by id; RefreshAll does the
-	// lot. The interface reloads the library afterwards to show the result.
-	RefreshSubscription(ctx context.Context, ref string) error
-	RefreshAll(ctx context.Context) error
+	// lot. Both say what changed, and why nothing did when a fetch failed.
+	RefreshSubscription(ctx context.Context, ref string) (*app.RefreshResult, error)
+	RefreshAll(ctx context.Context) ([]app.RefreshOutcome, error)
 	// SetConfig sets one preference by name; a bad name or value is rejected.
 	SetConfig(name, value string) error
 	// ServerURI returns a server's original share link, credentials included, for
@@ -66,8 +76,11 @@ type Service interface {
 	ShowProfile(ref string) (app.ProfileDetail, error)
 	SelectProfile(ref string) error
 	ClearProfile() error
-	CreateProfile(name string) error
-	ForkProfile(ref, name string) error
+	CreateProfile(name string) (app.ProfileSummary, error)
+	ForkProfile(ref, name string) (app.ProfileSummary, error)
+	// EditProfile changes a profile's rules, all of the changes or none, and
+	// returns it as stored.
+	EditProfile(ref string, in app.EditProfileInput) (app.ProfileDetail, error)
 	RenameProfile(ref, name string) error
 	RemoveProfiles(refs []string) error
 	// ExportProfile writes one profile as a single-profile file and returns the
@@ -100,8 +113,12 @@ type Service interface {
 }
 
 // profileDoneMsg reports that a profile changed. err keeps a rejected name in
-// front of the reader; otherwise the list is re-read.
-type profileDoneMsg struct{ err error }
+// front of the reader; otherwise the list is re-read. made is a profile that did
+// not exist before.
+type profileDoneMsg struct {
+	err  error
+	made app.ProfileSummary
+}
 
 // profileCmd runs one profile call off the update loop.
 func profileCmd(fn func() error) tea.Cmd {
@@ -109,6 +126,15 @@ func profileCmd(fn func() error) tea.Cmd {
 		return nil
 	}
 	return func() tea.Msg { return profileDoneMsg{err: fn()} }
+}
+
+// newProfileCmd is profileCmd for a call that makes a profile, whose rules are
+// opened next.
+func newProfileCmd(fn func() (app.ProfileSummary, error)) tea.Cmd {
+	return func() tea.Msg {
+		p, err := fn()
+		return profileDoneMsg{err: err, made: p}
+	}
 }
 
 // profileDetailMsg carries the focused profile's rules, fetched on demand: the
@@ -219,23 +245,24 @@ func (m Model) subDetailCmd(ref string) tea.Cmd {
 	}
 }
 
-// subEditAppliedMsg carries the outcome of a subscription edit.
+// subEditAppliedMsg carries the outcome of a subscription edit. moved is that its
+// address changed, so the servers in the list are the old address's.
 type subEditAppliedMsg struct {
-	sub app.SubscriptionSummary
-	err error
+	moved bool
+	sub   app.SubscriptionSummary
+	err   error
 }
 
 // applySubEditCmd commits the subscription editor's form off the update loop.
-func (m Model) applySubEditCmd() tea.Cmd {
+func (m Model) applySubEditCmd(in app.EditSubscriptionInput) tea.Cmd {
 	svc := m.svc
 	ref := m.editID
-	in := m.subEditInput()
 	if svc == nil || ref == "" {
 		return nil
 	}
 	return func() tea.Msg {
 		sub, err := svc.EditSubscription(ref, in)
-		return subEditAppliedMsg{sub: sub, err: err}
+		return subEditAppliedMsg{sub: sub, err: err, moved: in.URL != nil}
 	}
 }
 
@@ -300,10 +327,11 @@ func (m Model) copyCmd(ref string) tea.Cmd {
 }
 
 // settingsSavedMsg carries the outcome of committing the settings form: the
-// setting that was refused and why, or nothing at all when every one took.
+// settings that took, and the one that was refused and why.
 type settingsSavedMsg struct {
-	name string
-	err  error
+	saved [][2]string
+	name  string
+	err   error
 }
 
 // saveSettingsCmd commits the form's drafts off the update loop, in order. It
@@ -315,42 +343,60 @@ func (m Model) saveSettingsCmd(edits [][2]string) tea.Cmd {
 		return nil
 	}
 	return func() tea.Msg {
-		for _, e := range edits {
+		for i, e := range edits {
 			if err := svc.SetConfig(e[0], e[1]); err != nil {
-				return settingsSavedMsg{name: e[0], err: err}
+				return settingsSavedMsg{saved: edits[:i], name: e[0], err: err}
 			}
 		}
-		return settingsSavedMsg{}
+		return settingsSavedMsg{saved: edits}
 	}
 }
 
-// refreshedMsg reports that a subscription refresh finished; Update reloads the
-// library to show whatever it changed.
-type refreshedMsg struct{}
+// refreshedMsg reports that a subscription refresh finished: what it changed, or
+// why it could not. all marks a refresh of every subscription, whose outcomes
+// come back one apiece.
+//
+// auto is a fetch whose time had come rather than one that was asked for.
+type refreshedMsg struct {
+	auto     bool
+	name     string
+	res      *app.RefreshResult
+	all      bool
+	outcomes []app.RefreshOutcome
+	err      error
+}
 
-// refreshCmd re-fetches one subscription off the update loop.
-func (m Model) refreshCmd(ref string) tea.Cmd {
+// refreshCmd re-fetches one subscription off the update loop. name is what the
+// result is reported under.
+func (m Model) refreshCmd(ref, name string) tea.Cmd {
 	svc := m.svc
 	if svc == nil || ref == "" {
 		return nil
 	}
 	return func() tea.Msg {
-		_ = svc.RefreshSubscription(context.Background(), ref)
-		return refreshedMsg{}
+		ctx, cancel := context.WithTimeout(context.Background(), subscriptionTimeout)
+		defer cancel()
+		res, err := svc.RefreshSubscription(ctx, ref)
+		return refreshedMsg{name: name, res: res, err: err}
 	}
 }
 
-// refreshAllCmd re-fetches every subscription off the update loop.
+// refreshAllCmd re-fetches every subscription off the update loop. It has no
+// deadline of its own: how long it takes depends on how many there are, and each
+// fetch carries the app's.
 func (m Model) refreshAllCmd() tea.Cmd {
 	svc := m.svc
 	if svc == nil {
 		return nil
 	}
 	return func() tea.Msg {
-		_ = svc.RefreshAll(context.Background())
-		return refreshedMsg{}
+		outcomes, err := svc.RefreshAll(context.Background())
+		return refreshedMsg{all: true, outcomes: outcomes, err: err}
 	}
 }
+
+// routingSetMsg carries the outcome of storing the routing mode.
+type routingSetMsg struct{ err error }
 
 // setRoutingCmd persists the routing mode off the update loop.
 func (m Model) setRoutingCmd(mode string) tea.Cmd {
@@ -358,10 +404,7 @@ func (m Model) setRoutingCmd(mode string) tea.Cmd {
 	if svc == nil {
 		return nil
 	}
-	return func() tea.Msg {
-		_ = svc.SetRoutingMode(mode)
-		return nil
-	}
+	return func() tea.Msg { return routingSetMsg{err: svc.SetRoutingMode(mode)} }
 }
 
 // Conn is a live session the interface owns: its description, a stream of the
@@ -375,11 +418,15 @@ type Conn interface {
 	// Stats returns the session's cumulative bytes; ok is false when the core
 	// has no stats controller (xray) or it could not be read.
 	Stats() (up, down int64, ok bool)
+	// Check asks for one page through the session's server (app.Running.Check).
+	// It takes as long as the server does, up to its own limit.
+	Check(ctx context.Context) app.CheckResult
 	Stop()
 }
 
 // statsMsg carries a traffic sample back into Update.
 type statsMsg struct {
+	id       string // the session it is about
 	up, down int64
 	ok       bool
 }
@@ -390,9 +437,10 @@ func (m Model) statsCmd() tea.Cmd {
 	if c == nil {
 		return nil
 	}
+	id := m.connMeta.ID
 	return func() tea.Msg {
 		up, down, ok := c.Stats()
-		return statsMsg{up: up, down: down, ok: ok}
+		return statsMsg{id: id, up: up, down: down, ok: ok}
 	}
 }
 
@@ -405,34 +453,56 @@ type ConnMeta struct {
 	ID        string
 	Endpoints []string
 	Mode      int
+	// Shell is the commands that point a terminal's shell at the session, in the
+	// language of the reader's own shell; "" when there is no address to point at.
+	Shell string
+	// BusyPort is the port the proxy usually listens on when another program held
+	// it this time; 0 otherwise.
+	BusyPort int
 }
 
-// ConnEvent is one thing the core reported: a log line, or its exit.
+// ConnEvent is one thing the session reported: a log line, the core's exit, or
+// another process asking for the session to end.
 type ConnEvent struct {
 	Log  string
 	Exit bool
 	Err  string
+	// Wanted marks an exit that followed a stop, which is not a failure.
+	Wanted bool
+	// StopAsked is a request through the session's mailbox: `noctis stop`, or
+	// another interface's Tunnels screen. The owner does the stopping (§3.4),
+	// and here the owner is the model.
+	StopAsked bool
 }
 
 type connectedMsg struct{ conn Conn }
 type connectFailedMsg struct{ err error }
+
+// cancelledMsg says a session that came up after its start was cancelled has
+// been stopped again.
+type cancelledMsg struct{}
 type eventMsg struct{ ev ConnEvent }
 type streamClosedMsg struct{}
 
-// connectCmd starts a session off the update loop. mode 0 is a plain listener;
-// modes 2 and 3 wait on the guardian, an open gate.
-func (m Model) connectCmd(ref string) tea.Cmd {
+// connectCmd starts a session off the update loop. ctx covers the start alone —
+// the version probes and the wait for the listeners — so cancelling it abandons a
+// connection that has not come up and touches nothing once it has.
+//
+// A server that connected becomes the stored pick, so the next start opens on it
+// and `noctis up` with no name means the same server.
+func (m Model) connectCmd(ctx context.Context, ref string) tea.Cmd {
 	svc := m.svc
 	mode := m.mode
-	routing := m.routing
+	routing := m.effectiveRouting()
 	if svc == nil || ref == "" {
 		return nil
 	}
 	return func() tea.Msg {
-		c, err := svc.Connect(context.Background(), ref, mode, routing)
+		c, err := svc.Connect(ctx, ref, mode, routing)
 		if err != nil {
 			return connectFailedMsg{err}
 		}
+		_, _ = svc.SelectServer(ref)
 		return connectedMsg{c}
 	}
 }
@@ -450,20 +520,25 @@ func waitEvent(c Conn) tea.Cmd {
 	}
 }
 
-// stopDoneMsg carries the outcome of a stop request.
-type stopDoneMsg struct{}
+// stopDoneMsg carries the outcome of a stop request: err when it could not be
+// made, pending when the owner agreed and has not finished, or did not answer.
+type stopDoneMsg struct {
+	name    string
+	pending bool
+	err     error
+}
 
 // stopCmd asks a session's owner to stop, off the update loop, then the model
 // reloads to reflect whether it went. The owner does the stopping; this only
 // asks (§3.4).
-func (m Model) stopCmd(id string) tea.Cmd {
+func (m Model) stopCmd(id, name string) tea.Cmd {
 	svc := m.svc
 	if svc == nil || id == "" {
 		return nil
 	}
 	return func() tea.Msg {
-		_, _ = svc.StopSession(context.Background(), id, 0)
-		return stopDoneMsg{}
+		out, err := svc.StopSession(context.Background(), id, 0)
+		return stopDoneMsg{name: name, err: err, pending: out != nil && out.Outcome != "stopped"}
 	}
 }
 
@@ -474,31 +549,40 @@ const reloadInterval = 3 * time.Second
 
 // reloadedMsg carries a fresh snapshot of everything the screens render.
 type reloadedMsg struct {
+	at       time.Time
 	servers  []app.ServerSummary
+	subs     []app.SubscriptionSummary
 	profiles []app.ProfileSummary
 	config   []app.ConfigEntry
 	sessions []Session
+	// routing is the stored routing mode, as of the model's routingGen-th write.
+	routing    string
+	routingGen int
 }
 
-// tickMsg fires the periodic reload.
-type tickMsg struct{}
+// tickMsg fires the periodic reload. It carries the time it fired, which is what
+// every "12 min" on the screen is counted to: the model reads no clock while it
+// draws, so a frame stays a function of what it was given.
+type tickMsg struct{ at time.Time }
 
 // reloadCmd re-reads the store and the registry off the update loop. A read that
 // fails leaves that slice empty rather than tearing down the view.
 func (m Model) reloadCmd() tea.Cmd {
-	svc := m.svc
+	svc, gen := m.svc, m.routingGen
 	if svc == nil {
 		return nil
 	}
 	return func() tea.Msg {
-		msg := reloadedMsg{}
+		msg := reloadedMsg{at: clock(), routingGen: gen}
+		msg.routing, _ = svc.RoutingMode()
 		msg.servers, _ = svc.ListServers()
+		msg.subs, _ = svc.ListSubscriptions()
 		msg.profiles, _ = svc.ListProfiles()
 		msg.config, _ = svc.EffectiveConfig()
 		if listing, err := svc.Status(); err == nil && listing != nil {
 			for _, e := range listing.Entries {
 				msg.sessions = append(msg.sessions, Session{
-					ID: e.Record.SessionID, Surface: e.Record.Surface,
+					ID: e.Record.SessionID, Server: e.Record.Server, Surface: e.Record.Surface,
 					Core: string(e.Record.Core.ID), Mode: e.Record.Mode,
 					Lifecycle: e.Record.Lifecycle, Alive: e.Alive,
 				})
@@ -510,14 +594,17 @@ func (m Model) reloadCmd() tea.Cmd {
 
 // tickCmd schedules the next reload.
 func tickCmd() tea.Cmd {
-	return tea.Tick(reloadInterval, func(time.Time) tea.Msg { return tickMsg{} })
+	return tea.Tick(reloadInterval, func(at time.Time) tea.Msg { return tickMsg{at: at} })
 }
+
+// clock is the time the interface stamps its own events with; a seam for tests.
+var clock = time.Now
 
 // themeProbeBudget is how long the `auto` theme waits for the terminal to say
 // what its background is. A terminal that does not answer is common — a
 // multiplexer, an old emulator, a pipe-like pty — and the interface must not
-// wait on it, so the budget closes the question and the frame stays in
-// terminal-default colours (§5.10).
+// wait on it, so the budget closes the question and the fallback theme takes
+// over (§5.10).
 const themeProbeBudget = 250 * time.Millisecond
 
 // themeProbeTimeoutMsg ends the background probe, answered or not.
@@ -529,13 +616,18 @@ func themeProbeCmd() tea.Cmd {
 }
 
 // addDoneMsg carries the outcome of an add and the refreshed list. refused is
-// the first entry that was turned away, so the field that stays open can say
-// what to fix. sub names the subscription
-// when one was added.
+// the first entry that was turned away and skipped how many were, so the field
+// that stays open can say what to fix and a partial add can say what it left out.
+// sub and subID name the subscription when one was added; first is the id of the
+// first new server, which is where the cursor goes.
 type addDoneMsg struct {
 	servers []app.ServerSummary
+	subs    []app.SubscriptionSummary
 	added   int
+	skipped int
+	first   string
 	sub     string
+	subID   string
 	refused *app.AddEntry
 	err     error
 }
@@ -547,7 +639,7 @@ type addDoneMsg struct {
 // panel is the common case.
 func (m Model) addCmd(value string) tea.Cmd {
 	svc := m.svc
-	tokens := strings.Fields(value)
+	tokens := splitLinks(value)
 	if svc == nil || len(tokens) == 0 {
 		return nil
 	}
@@ -563,8 +655,32 @@ func (m Model) addCmd(value string) tea.Cmd {
 			return addDoneMsg{err: err}
 		}
 		servers, _ := svc.ListServers()
-		return addDoneMsg{servers: servers, added: res.Added(), refused: firstRefused(res)}
+		subs, _ := svc.ListSubscriptions()
+		msg := addDoneMsg{servers: servers, subs: subs, added: res.Added(), refused: firstRefused(res)}
+		msg.skipped = len(res.Entries) - msg.added
+		for _, e := range res.Entries {
+			if e.Outcome == app.AddedNew {
+				msg.first = e.ID
+				break
+			}
+		}
+		return msg
 	}
+}
+
+// splitLinks takes the field apart into links. A link ends in the server's name,
+// and plenty of panels write the name as it is, spaces and all: a word that does
+// not start a link of its own belongs to the name before it.
+func splitLinks(value string) []string {
+	var out []string
+	for _, word := range strings.Fields(value) {
+		if last := len(out) - 1; last >= 0 && !strings.Contains(word, "://") && strings.Contains(out[last], "#") {
+			out[last] += " " + word
+			continue
+		}
+		out = append(out, word)
+	}
+	return out
 }
 
 // firstRefused is the first entry that did not become a new server, or nil.
@@ -593,7 +709,8 @@ func (m Model) addSubCmd(rawURL string) tea.Cmd {
 			return addDoneMsg{err: err}
 		}
 		servers, _ := svc.ListServers()
-		return addDoneMsg{servers: servers, added: res.Added, sub: res.Subscription}
+		subs, _ := svc.ListSubscriptions()
+		return addDoneMsg{servers: servers, subs: subs, added: res.Added, sub: res.Subscription, subID: res.ID}
 	}
 }
 
@@ -605,6 +722,7 @@ const subscriptionTimeout = 30 * time.Second
 type removeSubDoneMsg struct {
 	res     app.RemoveSubscriptionResult
 	servers []app.ServerSummary
+	subs    []app.SubscriptionSummary
 	err     error
 }
 
@@ -621,7 +739,8 @@ func (m Model) removeSubCmd(id string) tea.Cmd {
 			return removeSubDoneMsg{err: err}
 		}
 		servers, _ := svc.ListServers()
-		return removeSubDoneMsg{res: res, servers: servers}
+		subs, _ := svc.ListSubscriptions()
+		return removeSubDoneMsg{res: res, servers: servers, subs: subs}
 	}
 }
 
@@ -643,20 +762,110 @@ func (m Model) removeCmd(ids []string) tea.Cmd {
 	}
 }
 
-// pingDoneMsg carries a ping run's results back into Update.
+// pingDoneMsg carries a ping run's results back into Update. refs is what was
+// asked for, so a run that failed as a whole still ends the progress it started.
+// race marks a run that looks for the fastest server.
+//
+// A long run says what it has as it goes: part marks a message that is not the
+// last, run is what the next one comes from, and sent says that the last connect
+// has gone out. auto is a run nobody asked for.
 type pingDoneMsg struct {
+	refs    []string
 	results []app.PingResult
+	race    bool
+	auto    bool
+	part    bool
+	sent    bool
+	run     *pingRun
+	err     error
 }
 
-// pingCmd runs a ping off the update loop and returns its results as a message.
+// pingRun is a run under way. Its answers are gathered for a moment before they
+// are shown: three hundred of them are not three hundred frames.
+type pingRun struct {
+	msg    pingDoneMsg // what every message of the run carries
+	events chan pingEvent
+	err    error // set before events closes
+}
+
+func newPingRun(refs []string, race, auto bool) *pingRun {
+	return &pingRun{msg: pingDoneMsg{refs: refs, race: race, auto: auto}, events: make(chan pingEvent, len(refs)+1)}
+}
+
+type pingEvent struct {
+	res  app.PingResult
+	sent bool
+}
+
+const pingGather = 50 * time.Millisecond
+
+// next waits for something to show and takes what comes with it.
+func (r *pingRun) next() tea.Msg {
+	out := r.msg
+	out.run, out.part = r, true
+	take := func(e pingEvent, ok bool) bool {
+		switch {
+		case !ok:
+			out.part, out.err = false, r.err
+		case e.sent:
+			out.sent = true
+		default:
+			out.results = append(out.results, e.res)
+		}
+		return ok
+	}
+	e, ok := <-r.events
+	if !take(e, ok) {
+		return out
+	}
+	enough := time.NewTimer(pingGather)
+	defer enough.Stop()
+	for {
+		select {
+		case e, ok := <-r.events:
+			if !take(e, ok) {
+				return out
+			}
+		case <-enough.C:
+			return out
+		}
+	}
+}
+
+// pingCmd runs a ping off the update loop and returns its results as messages.
 // A cancelled program abandons it; the results simply never arrive.
-func (m Model) pingCmd(refs []string) tea.Cmd {
+func (m Model) pingCmd(run *pingRun) tea.Cmd {
 	svc := m.svc
+	refs := run.msg.refs
 	if svc == nil || len(refs) == 0 {
 		return nil
 	}
 	return func() tea.Msg {
-		res, _ := svc.Ping(context.Background(), refs, 0)
-		return pingDoneMsg{results: res}
+		go func() {
+			run.err = svc.PingEach(context.Background(), refs,
+				func(r app.PingResult) { run.events <- pingEvent{res: r} }, func() { run.events <- pingEvent{sent: true} })
+			close(run.events)
+		}()
+		return run.next()
+	}
+}
+
+// tunSupportMsg says whether the whole-machine reach can run now, and why not.
+type tunSupportMsg struct {
+	ok     bool
+	reason string
+}
+
+// tunSupportCmd asks again whether the whole-machine reach can run. The picker
+// asks each time it opens: the component it needs is installed from another
+// terminal, and a reader who has just done so should not have to restart.
+func (m Model) tunSupportCmd() tea.Cmd {
+	svc := m.svc
+	if svc == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		ok, reason := svc.TUNSupported()
+		return tunSupportMsg{ok: ok, reason: reason}
 	}
 }

@@ -92,7 +92,7 @@ func (a *App) Compile(in CompileInput) (*CompileResult, error) {
 		}
 		core = picked
 	}
-	mode := st.Routing.Mode
+	mode, active := st.RoutingInForce()
 	if in.Mode != "" {
 		mode = in.Mode
 	}
@@ -108,10 +108,8 @@ func (a *App) Compile(in CompileInput) (*CompileResult, error) {
 		if in.Mode == "" {
 			mode = domain.RoutingRules
 		}
-	case st.Routing.ActiveProfileID != "":
-		if p := st.RoutingProfileByID(st.Routing.ActiveProfileID); p != nil {
-			routing, profileName = &p.Routing, p.Name
-		}
+	case active != nil:
+		routing, profileName = &active.Routing, active.Name
 	}
 
 	port := in.Port

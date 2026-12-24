@@ -135,7 +135,7 @@ func TestMouseClickRoutesRow(t *testing.T) {
 	m := New(i18n.Default, present.Profile{Plain: true, Glyphs: present.GlyphASCII, Mouse: true}).
 		WithSize(80, 24).WithProfiles([]app.ProfileSummary{{Name: "a"}, {Name: "b"}, {Name: "c"}})
 	m.screen = ScreenRoutes
-	mm, _ := m.Update(click(5, 5)) // flat dataTop 3; y=5 is the third profile
+	mm, _ := m.Update(click(5, m.dataTop()+2)) // the third profile
 	if mm.(Model).cursor != 2 {
 		t.Errorf("routes row click: cursor %d, want 2", mm.(Model).cursor)
 	}
@@ -186,10 +186,10 @@ func TestServersMouseClickEmptyAndRich(t *testing.T) {
 	if empty.serversMouseClick(5, 5).cursor != 0 {
 		t.Error("click on an empty servers screen moved the cursor")
 	}
-	// Rich left-pane click selects a subscription (exercises the border offset).
+	// A click in the left pane of the rich frame selects a subscription.
 	rich := New(i18n.Default, richProfile()).WithSize(100, 24).WithService(&fakeService{}).WithServers(groupedServers())
 	rich.pane = paneServers
-	r := rich.serversMouseClick(5, 5) // rich dataTop 4; y=5 is the second subscription
+	r := rich.serversMouseClick(5, rowOf(t, rich, "Beta"))
 	if r.pane != paneSubs || r.subCursor != 1 {
 		t.Errorf("rich subscription click: pane %v subCursor %d, want subs/1", r.pane, r.subCursor)
 	}

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	xansi "github.com/charmbracelet/x/ansi"
 
 	"noctis/internal/app"
 	"noctis/internal/i18n"
@@ -13,6 +14,19 @@ import (
 
 func click(x, y int) tea.MouseClickMsg {
 	return tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}
+}
+
+// rowOf is the row a text is drawn on, so a click goes where the frame shows it
+// rather than where a constant says it should be.
+func rowOf(t *testing.T, m Model, text string) int {
+	t.Helper()
+	for y, ln := range strings.Split(xansi.Strip(m.render()), "\n") {
+		if strings.Contains(ln, text) {
+			return y
+		}
+	}
+	t.Fatalf("%q is not on the screen:\n%s", text, xansi.Strip(m.render()))
+	return 0
 }
 
 func mouseServers(prof present.Profile) Model {
@@ -37,9 +51,8 @@ func TestViewEnablesMouseWhenProfileAllows(t *testing.T) {
 
 func TestMouseClickSelectsRowRich(t *testing.T) {
 	m := mouseServers(present.Profile{Color: present.ColorTrue, Glyphs: present.GlyphUnicode, Theme: "dark", Mouse: true})
-	// Rich: first server row at y=4; y=5 is the second server. x=30 lands in the
-	// right (servers) pane, past the subscriptions column.
-	mm, _ := m.Update(click(30, 5))
+	// x=30 lands in the right (servers) pane, past the subscriptions column.
+	mm, _ := m.Update(click(30, rowOf(t, m, "two")))
 	if mm.(Model).cursor != 1 || mm.(Model).pane != paneServers {
 		t.Errorf("rich row click: cursor %d pane %v, want 1/servers", mm.(Model).cursor, mm.(Model).pane)
 	}
@@ -47,9 +60,7 @@ func TestMouseClickSelectsRowRich(t *testing.T) {
 
 func TestMouseClickSelectsRowFlat(t *testing.T) {
 	m := mouseServers(present.Profile{Plain: true, Glyphs: present.GlyphASCII, Mouse: true})
-	// Flat: first server row at y=3; y=5 is the third server. x=30 lands in the
-	// right (servers) pane.
-	mm, _ := m.Update(click(30, 5))
+	mm, _ := m.Update(click(30, rowOf(t, m, "three")))
 	if mm.(Model).cursor != 2 || mm.(Model).pane != paneServers {
 		t.Errorf("flat row click: cursor %d pane %v, want 2/servers", mm.(Model).cursor, mm.(Model).pane)
 	}
@@ -58,8 +69,8 @@ func TestMouseClickSelectsRowFlat(t *testing.T) {
 func TestMouseClickSelectsSubscription(t *testing.T) {
 	m := New(i18n.Default, present.Profile{Plain: true, Glyphs: present.GlyphASCII, Mouse: true}).
 		WithSize(90, 24).WithService(&fakeService{}).WithServers(groupedServers())
-	// The left pane lists Alpha, Beta, Manual; x=4 is inside it, y=4 is Beta.
-	mm, _ := m.Update(click(4, 4))
+	// The left pane lists Alpha, Beta, Manual; x=4 is inside it.
+	mm, _ := m.Update(click(4, rowOf(t, m, "Beta")))
 	r := mm.(Model)
 	if r.pane != paneSubs || r.subCursor != 1 {
 		t.Errorf("subscription click: pane %v subCursor %d, want subs/1", r.pane, r.subCursor)
@@ -100,16 +111,13 @@ func TestMouseClickFooterPressesKey(t *testing.T) {
 // footerX returns a column inside the hint whose key is token, mirroring
 // footerKeyAt's walk.
 func footerX(m Model, token string) (int, bool) {
-	pos := 1
-	for _, f := range strings.Split(m.cat.T(actionsKey(m.screen)), "  ") {
-		if f == "" {
-			continue
+	lead, hints, _ := m.footerLayout()
+	pos := 1 + present.Width(lead)
+	for _, h := range hints {
+		if h.key == token {
+			return pos, true
 		}
-		key, _, _ := strings.Cut(f, " ")
-		if key == token {
-			return pos + 1, true
-		}
-		pos += len(f) + 2
+		pos += present.Width(h.text()) + 2
 	}
 	return 0, false
 }

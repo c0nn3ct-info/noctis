@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"runtime"
@@ -64,10 +63,6 @@ type Response struct {
 	FinalURL string
 }
 
-// DialFunc dials a TCP connection. nil means the machine's own network; a
-// tunnel route supplies one that goes through the running core.
-type DialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
-
 // Client is one way of reaching panels.
 type Client struct {
 	http *http.Client
@@ -80,16 +75,23 @@ type Headers struct {
 	HWID string
 }
 
-// NewClient builds a client. TLS verification is on and stays on; the OS proxy
-// is never inherited, because it may point back at a listener of ours.
-func NewClient(dial DialFunc) *Client {
+// NewClient builds a client that uses the machine's own network. TLS
+// verification is on and stays on; the OS proxy is never inherited, because it
+// may point back at a listener of ours.
+func NewClient() *Client { return newClient(nil) }
+
+// NewClientVia builds a client that goes through the SOCKS5 listener of a
+// running core. The panel's name is looked up on the far side: the lookup is
+// often what is blocked on this one.
+func NewClientVia(socks string) *Client {
+	return newClient(http.ProxyURL(&url.URL{Scheme: "socks5", Host: socks}))
+}
+
+func newClient(proxy func(*http.Request) (*url.URL, error)) *Client {
 	transport := &http.Transport{
-		Proxy:               nil,
+		Proxy:               proxy,
 		TLSHandshakeTimeout: 10 * time.Second,
 		ForceAttemptHTTP2:   true,
-	}
-	if dial != nil {
-		transport.DialContext = dial
 	}
 	return &Client{http: &http.Client{
 		Transport:     transport,
@@ -182,6 +184,17 @@ func RequestHeaders(h Headers) http.Header {
 	return out
 }
 
+// withoutURL is a transport error without the request it wraps. net/http opens
+// every message with the full address, and a subscription's address is its
+// password: the message is stored, listed by `subs ls` and drawn on a screen.
+func withoutURL(err error) error {
+	var ue *url.Error
+	for errors.As(err, &ue) {
+		err = ue.Err
+	}
+	return err
+}
+
 // Get performs the request and reads the body within the limits.
 func (c *Client) Get(ctx context.Context, rawURL string, h Headers) (*Response, error) {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
@@ -200,7 +213,7 @@ func (c *Client) Get(ctx context.Context, rawURL string, h Headers) (*Response, 
 	req.Header = RequestHeaders(h)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, withoutURL(err)
 	}
 	defer resp.Body.Close()
 

@@ -49,7 +49,7 @@ func TestStopRefusesTheBrowserHelper(t *testing.T) {
 				{ID: "b2000000", Surface: "browser", Core: "xray", Lifecycle: "active", Alive: false},
 			})
 		m.screen = ScreenTunnels
-		if out := m.render(); !containsAll(out, "browser", "helper", "stale") {
+		if out := m.render(); !containsAll(out, "browser", "helper", "not running") {
 			t.Errorf("rich=%v: the helper's rows:\n%s", rich, out)
 		}
 		next, cmd := tea.Model(m).Update(keyPress("x"))
@@ -102,7 +102,7 @@ func TestStopHelpShowsOnTunnels(t *testing.T) {
 	m.screen = ScreenTunnels
 	m.showHelp = true
 	out := m.render()
-	if !containsAll(out, "stop this session", "TUNNELS") {
+	if !containsAll(out, "stop this session", "Tunnels") {
 		t.Errorf("tunnels help missing stop:\n%s", out)
 	}
 }

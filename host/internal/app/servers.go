@@ -21,6 +21,9 @@ type ServerSummary struct {
 
 	Transport string `json:"transport,omitempty"`
 	Security  string `json:"security,omitempty"`
+	// UDP marks a server that listens on UDP, which a TCP connection says
+	// nothing about.
+	UDP bool `json:"udp,omitempty"`
 
 	// Cores lists the engines that can run this server, in priority order.
 	Cores []string `json:"cores"`
@@ -53,6 +56,7 @@ func Summarize(s *domain.Server, includeSecrets bool) ServerSummary {
 		Port:        s.Port,
 		Transport:   DescribeTransport(s.Transport),
 		Security:    DescribeSecurity(s.Security),
+		UDP:         overUDP(s),
 		Unsupported: s.Unsupported,
 		Fingerprint: s.Fingerprint,
 	}

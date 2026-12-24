@@ -42,7 +42,7 @@ func TestFilterNarrows(t *testing.T) {
 		t.Errorf("non-match shown:\n%s", out)
 	}
 	// Typing takes the whole keybar: the query and the two keys that end it.
-	if !strings.Contains(out, "/ ams_") || !strings.Contains(out, "esc clear") {
+	if !strings.Contains(out, "/ ams") || !strings.Contains(out, "esc clear") {
 		t.Errorf("filter prompt missing:\n%s", out)
 	}
 }
@@ -76,7 +76,7 @@ func TestFilterBackspaceAndEnter(t *testing.T) {
 	}
 	// Held, the query becomes a chip and the hints come back.
 	out = m.(Model).render()
-	if !strings.Contains(out, "⌕ ams") {
+	if !strings.Contains(out, "/ams") {
 		t.Errorf("held filter not shown:\n%s", out)
 	}
 	if !strings.Contains(out, "a add") {

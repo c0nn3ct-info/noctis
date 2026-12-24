@@ -86,7 +86,7 @@ func TestResolveGlyphs(t *testing.T) {
 }
 
 func TestResolveTheme(t *testing.T) {
-	if p := Resolve(ttyEnv(), CapConfig{}, CapFlags{}); p.Theme != "dark" || p.ThemeSource != "default" {
+	if p := Resolve(ttyEnv(), CapConfig{}, CapFlags{}); p.Theme != "auto" || p.ThemeSource != "default" {
 		t.Errorf("default theme: %+v", p)
 	}
 	if p := Resolve(ttyEnv(), CapConfig{Theme: "light"}, CapFlags{}); p.Theme != "light" || p.ThemeSource != "config" {

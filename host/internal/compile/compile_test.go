@@ -408,6 +408,35 @@ func TestRulesShape(t *testing.T) {
 			t.Errorf("%s rules without profile:\n%s", res.Variant, cfg)
 		}
 	}
+	// A profile that sends the rest through the server ends that way in every
+	// variant. Its `final` is not what says so: the extension's editor writes
+	// "proxy" there for every profile, whatever the traffic does.
+	rest := func(unmatched string) *domain.Routing {
+		r := domain.NewRouting()
+		r.Final, r.Unmatched = "proxy", unmatched
+		return r
+	}
+	for _, c := range []struct {
+		opts          Options
+		proxy, direct string
+	}{
+		{Options{CoreVersion: "1.13.0", Endpoints: mixed(1)}, `"final": "proxy-out"`, `"final": "direct"`},
+		{Options{CoreVersion: "1.10.0", Endpoints: mixed(1)}, `"final": "proxy-out"`, `"final": "direct"`},
+		{Options{Core: domain.CoreXray, Endpoints: socksHTTP()}, `"outboundTag": "proxy-out"`, `"outboundTag": "direct"`},
+		{Options{Core: domain.CoreMihomo, Endpoints: mixed(1)}, "MATCH,proxy-out", "MATCH,DIRECT"},
+	} {
+		for unmatched, want := range map[string]string{"proxy": c.proxy, "direct": c.direct, "": c.direct} {
+			opts := c.opts
+			opts.Mode, opts.Routing = domain.RoutingRules, rest(unmatched)
+			res, err := Build(tr, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(res.Config), want) {
+				t.Errorf("%s, unmatched %q: no %s in\n%s", res.Variant, unmatched, want, res.Config)
+			}
+		}
+	}
 	// A rule set that says nothing adds no rules at all.
 	empty, _ := Build(tr, Options{Core: domain.CoreXray, Endpoints: socksHTTP(), Mode: domain.RoutingRules, Routing: domain.NewRouting()})
 	if strings.Count(string(empty.Config), `"type": "field"`) != 1 {

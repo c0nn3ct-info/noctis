@@ -24,7 +24,7 @@ func TestRoutesScreen(t *testing.T) {
 		{ID: "p2", Name: "Home", Source: "imported", Rules: 0},
 	})
 	out := m.render()
-	if !strings.Contains(out, "[2 Routes]") || !strings.Contains(out, "Work") || !strings.Contains(out, "imported") {
+	if !strings.Contains(out, "[2 Routes]") || !strings.Contains(out, "Work") || !strings.Contains(out, "subscription") {
 		t.Errorf("routes:\n%s", out)
 	}
 	// Empty profiles show the guidance line.
@@ -39,13 +39,13 @@ func TestTunnelsScreen(t *testing.T) {
 		{ID: "99887766aa", Surface: "run", Core: "xray", Mode: 1, Lifecycle: "stopping", Alive: false},
 	})
 	out := m.render()
-	if !strings.Contains(out, "[5 Tunnels]") || !strings.Contains(out, "abcdef12") || !strings.Contains(out, "active") {
+	if !strings.Contains(out, "[5 Tunnels]") || !strings.Contains(out, "System proxy") || !strings.Contains(out, "active") {
 		t.Errorf("tunnels:\n%s", out)
 	}
-	if !strings.Contains(out, "stale") {
+	if !strings.Contains(out, "not running") {
 		t.Errorf("dead session not marked stale:\n%s", out)
 	}
-	if e := screenModel(ScreenTunnels).render(); !strings.Contains(e, "No sessions observed") {
+	if e := screenModel(ScreenTunnels).render(); !strings.Contains(e, "Nothing is connected") {
 		t.Errorf("empty tunnels:\n%s", e)
 	}
 }
@@ -58,13 +58,13 @@ func TestSettingsScreen(t *testing.T) {
 	m.setPane = paneFields
 	out := m.render()
 	// The form shows its section, its fields, and the help for the focused one.
-	for _, want := range []string{"[6 Settings]", "INTERFACE", "theme", "speedUnit", "interface theme"} {
+	for _, want := range []string{"[6 Settings]", "INTERFACE", "Theme", "Speed unit", "asks for the background colour", "noctis config name: theme"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("settings missing %q:\n%s", want, out)
 		}
 	}
 	// The help of a field that is not focused stays out of the way.
-	if strings.Contains(out, "throughput unit") {
+	if strings.Contains(out, "How speeds are shown") {
 		t.Errorf("an unfocused field showed its help:\n%s", out)
 	}
 	if e := screenModel(ScreenSettings).render(); !strings.Contains(e, "No settings") {
@@ -130,7 +130,7 @@ func TestFooterIsScreenSpecific(t *testing.T) {
 	if !strings.Contains(footer(srv), "add") || !strings.Contains(footer(srv), "connect") {
 		t.Errorf("servers footer: %q", footer(srv))
 	}
-	tun := base
+	tun := base.WithSessions(goldenSessions)
 	tun.screen = ScreenTunnels
 	if !strings.Contains(footer(tun), "stop") || strings.Contains(footer(tun), "add") {
 		t.Errorf("tunnels footer: %q", footer(tun))
@@ -154,9 +154,9 @@ func TestEmptyStatesNameTheWayOut(t *testing.T) {
 		screen Screen
 		want   []string
 	}{
-		{ScreenServers, []string{"No servers yet", "Press a to add one"}},
-		{ScreenRoutes, []string{"No routing profiles yet", "profiles create"}},
-		{ScreenTunnels, []string{"No sessions observed", "does not prove none run"}},
+		{ScreenServers, []string{"No servers yet", "a     Add servers", "The first time, noctis asks"}},
+		{ScreenRoutes, []string{"No routing profiles yet", "Press a to create one"}},
+		{ScreenTunnels, []string{"Nothing is connected", "whoever started them"}},
 		{ScreenSettings, []string{"No settings to show"}},
 	}
 	for _, c := range cases {
@@ -176,7 +176,7 @@ func TestEmptyFilterIsNotAnEmptyList(t *testing.T) {
 		WithSize(80, 24).WithServers([]app.ServerSummary{{ID: "1", Name: "one", Protocol: "vless"}})
 	m.filter = "zzz"
 	out := m.render()
-	if !strings.Contains(out, "No server matches «zzz»") || !strings.Contains(out, "Esc to clear") {
+	if !strings.Contains(out, `No server matches "zzz"`) || !strings.Contains(out, "Esc to clear") {
 		t.Errorf("filter empty state:\n%s", out)
 	}
 	if strings.Contains(out, "No servers yet") {
@@ -222,11 +222,23 @@ func TestEmptyGroupIsNotAnEmptyLibrary(t *testing.T) {
 	if got := g.emptyGroupState().title; got == "" {
 		t.Error("the empty-group state has no title")
 	}
-	if !strings.Contains(strings.Join(g.emptyFlat(20, g.emptyGroupState()), "\n"), "Press r to refresh") {
-		t.Errorf("empty group: %v", g.emptyFlat(20, g.emptyGroupState()))
+	if !strings.Contains(strings.Join(g.emptyLines(80, g.emptyGroupState()), "\n"), "Press r to fetch it again") {
+		t.Errorf("empty group: %v", g.emptyLines(80, g.emptyGroupState()))
 	}
 	// A very narrow pane still wraps rather than dividing by nothing.
-	if got := g.emptyFlat(4, g.emptyGroupState()); len(got) < 3 {
+	if got := g.emptyLines(4, g.emptyGroupState()); len(got) < 3 {
 		t.Errorf("narrow empty state: %v", got)
+	}
+}
+
+// The line under the routing choice says where the rest goes, and that is the
+// profile's to decide.
+func TestRoutesSaysWhereTheRestGoes(t *testing.T) {
+	for final, want := range map[string]string{"direct": "other sites go direct.", "proxy": "other sites go through the server."} {
+		m := screenModel(ScreenRoutes).WithRouting("rules").
+			WithProfiles([]app.ProfileSummary{{ID: "p1", Name: "work", Active: true, Rules: 2, Final: final}})
+		if out := m.render(); !strings.Contains(out, `The rules of "work" decide; `+want) {
+			t.Errorf("final %s:\n%s", final, out)
+		}
 	}
 }

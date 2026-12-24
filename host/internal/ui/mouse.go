@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"strings"
-
 	tea "charm.land/bubbletea/v2"
 
 	"noctis/internal/present"
@@ -16,11 +14,12 @@ import (
 // overlayOpen reports whether a temporary layer is up; while one is, the mouse
 // yields to the keyboard (only the overlay is interactive).
 func (m Model) overlayOpen() bool {
-	return m.editing || m.adding || m.renaming || m.palette || m.showHelp || m.showDetail || m.confirm != confirmNone ||
-		m.tunModal()
+	return m.editing || m.adding || m.renaming || m.ruleForm.open || m.picking || m.palette || m.showHelp || m.showDetail ||
+		m.confirm != confirmNone || m.tunModal()
 }
 
-// mouseClick routes a left click to the tab strip, the keybar, or a list row.
+// mouseClick routes a left click to the tab strip, the card's button, the keybar,
+// or a list row.
 func (m Model) mouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	if msg.Button != tea.MouseLeft {
 		return m, nil
@@ -30,13 +29,22 @@ func (m Model) mouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	}
 	m.flash, m.flashErr = "", false // a click clears the one-shot copy flash
 	x, y := msg.X, msg.Y
-	// The rich tab strip: click a tab to switch screens.
-	if m.rich && y == 1 {
-		if s, ok := m.tabAt(x); ok && s != m.screen {
-			m.saveCursor()
-			m.screen = s
-			m.restoreCursor()
-			m.clampCursor()
+	// The tab strip: its own row on the rich path, the end of the header on the
+	// flat one.
+	tabRow := 0
+	if m.rich {
+		tabRow = 1
+	}
+	if y == tabRow {
+		if s, ok := m.tabAt(x); ok {
+			return m.openScreen(s)
+		}
+		return m, nil
+	}
+	// The connection card's button presses its own key.
+	if b, ok := m.cardButtonAt(x, y); ok {
+		if k, ok := keyFromToken(b.token); ok {
+			return m.key(k)
 		}
 		return m, nil
 	}
@@ -93,18 +101,19 @@ func (m Model) serversMouseClick(x, y int) Model {
 	split := contentW >= subsW+3+minServerTable
 	cx := x
 	if m.rich {
-		cx -= 2 // the panel border and left padding
+		cx-- // the work area's margin
 	}
 	wi := y - m.dataTop()
-	if wi < 0 {
-		return m
-	}
 	if split && cx >= 0 && cx < subsW {
-		start, _ := windowAround(m.subCursor, len(subs), m.visibleRows())
-		if idx := start + wi; idx >= 0 && idx < len(subs) {
+		// The left pane starts a row higher: it has no line about its group.
+		start, end := windowAround(m.subCursor, len(subs), m.visibleRows()+1)
+		if idx := start + wi + 1; wi >= -1 && idx < end {
 			m.subCursor, m.pane, m.cursor, m.top = idx, paneSubs, 0, 0
 			m.clampSubCursor()
 		}
+		return m
+	}
+	if wi < 0 || wi >= m.visibleRows() {
 		return m
 	}
 	if row := m.top + wi; row >= 0 && row < len(m.subServers()) {
@@ -163,14 +172,9 @@ func (m Model) mouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// dataTop is the screen row of the first list row: below the header, tab strip
-// and panel border (rich), or below the header, rule and column header (flat).
-func (m Model) dataTop() int {
-	if m.rich {
-		return 4
-	}
-	return 3
-}
+// dataTop is the screen row of the first list row: the work area's top and
+// whatever the screen has over its list.
+func (m Model) dataTop() int { return m.bodyTop() + m.aboveList() }
 
 // rowAt maps a screen row to a list index, ok only when the click lands on a
 // drawn row rather than the blank space below it.
@@ -186,38 +190,28 @@ func (m Model) rowAt(y int) (int, bool) {
 	return row, true
 }
 
-// tabAt maps a click x on the rich tab strip to a screen. The x walk mirrors
-// richTabs exactly: a leading space, then each tab (a badge padded by one on
-// each side, or a "[ label ]" chip) separated by a space.
+// tabAt maps a click x on the tab strip to a screen.
 func (m Model) tabAt(x int) (Screen, bool) {
-	pos := 1 // the leading space
-	for s := ScreenServers; s <= screenCount; s++ {
-		label := numLabel(int(s)) + " " + m.cat.T(screenKey(s))
-		w := len(label) + 4 // "[ label ]"
-		if s == m.screen {
-			w = len(label) + 2 // badge padding
+	for _, s := range m.tabSpans() {
+		if x >= s.x && x < s.x+s.w {
+			return s.screen, true
 		}
-		if x >= pos && x < pos+w {
-			return s, true
-		}
-		pos += w + 1 // the join space
 	}
 	return 0, false
 }
 
 // footerKeyAt maps a click x on the keybar to the key of the hint under it. The
-// keybar is a leading space then "key label" fields separated by two spaces, the
+// keybar is a leading space, any state text, then the hints two spaces apart, the
 // same in the rich and flat layouts (the rich styling is zero-width).
 func (m Model) footerKeyAt(x int) (tea.KeyPressMsg, bool) {
-	lead, fields, _ := m.footerLayout()
-	pos := 1 + present.Width(lead) // the leading space, then any state text
-	for _, f := range fields {
-		w := present.Width(f)
+	lead, hints, _ := m.footerLayout()
+	pos := 1 + present.Width(lead)
+	for _, h := range hints {
+		w := present.Width(h.text())
 		if x >= pos && x < pos+w {
-			token, _, _ := strings.Cut(f, " ")
-			return keyFromToken(token)
+			return keyFromToken(h.key)
 		}
-		pos += w + 2 // the two-space separator
+		pos += w + 2
 	}
 	return tea.KeyPressMsg{}, false
 }
@@ -233,7 +227,9 @@ func keyFromToken(token string) (tea.KeyPressMsg, bool) {
 		return tea.KeyPressMsg{Code: tea.KeyEscape}, true
 	case "tab", "Tab":
 		return tea.KeyPressMsg{Code: tea.KeyTab}, true
-	case "space", "Space":
+	case "→", "right":
+		return tea.KeyPressMsg{Code: tea.KeyRight}, true
+	case "space", "Space", " ":
 		return tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}, true
 	case "^s":
 		return tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}, true

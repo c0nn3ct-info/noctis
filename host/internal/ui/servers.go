@@ -8,24 +8,43 @@ import (
 	"noctis/internal/present"
 )
 
-// The server-cell primitives shared by the flat and rich servers screens
-// (servers_master.go builds the master-detail layout from these): the state
-// word, the latency cell with no fake zero, and the small column helpers.
+// The server-cell primitives of the servers table (servers_master.go builds the
+// layout from these): the state word, the latency cell with no fake zero, and the
+// small column helpers.
 
-// serverState is the text state shown in the list: the connected server is
-// ACTIVE, one being connected is WAIT, an unrunnable one is UNSUPP, the rest
-// IDLE. Colour only reinforces these; stateWord turns it into the bracketless
-// word the table shows.
-func (m Model) serverState(s app.ServerSummary) string {
+// serverState is the word in the state column and what it means. Most servers
+// are simply not in use, and a column of "idle" says that about each of them at
+// the cost of hiding the one that is: the cell is empty unless there is something
+// to say.
+func (m Model) serverState(s app.ServerSummary) (string, tone) {
 	switch {
-	case m.conn != nil && s.ID == m.connMeta.ServerID:
-		return "[ACTIVE]"
 	case m.connecting && s.ID == m.connectID:
-		return "[ WAIT ]"
+		return m.cat.T("tui.state.connecting"), toneBusy
+	case m.stopping && m.pendingConnect == s.ID:
+		return m.cat.T("tui.state.connecting"), toneBusy
+	case s.ID == m.connMeta.ServerID && m.tunModal():
+		// The list must not say "connected" under a card that says nothing gets
+		// through, or that traffic leaves outside the tunnel.
+		if m.tunEnded() {
+			return m.cat.T("tui.state.ended"), toneBad
+		}
+		return m.cat.T("tui.state.blocked"), toneBad
+	case s.ID == m.connMeta.ServerID && m.tunRecovering():
+		return m.cat.T("tui.state.connecting"), toneBusy
+	case m.conn != nil && s.ID == m.connMeta.ServerID:
+		switch m.checkShown() {
+		case checkRunning:
+			return m.cat.T("tui.state.checking"), toneBusy
+		case checkBad:
+			return m.cat.T("tui.state.deaf"), toneBad
+		}
+		return m.cat.T("tui.state.connected"), toneGood
+	case s.Sentinel != "":
+		return m.cat.T("tui.state.placeholder"), toneWarn
 	case len(s.Unsupported) > 0:
-		return "[UNSUPP]"
+		return m.cat.T("tui.state.unsupported"), toneWarn
 	}
-	return "[ IDLE ]"
+	return "", toneDim
 }
 
 // nameColumn is a server name sanitised and padded to the column width.
@@ -50,28 +69,45 @@ func padCol(s string, w int, right bool) string {
 	return s + pad
 }
 
-// latencyCell renders the latency column for a server: a pending marker while a
-// ping is in flight, the milliseconds when one succeeded, a short reason when it
-// failed, and a dash when it was never measured. There is no fake zero (§5.3).
-func (m Model) latencyCell(id string) string {
-	if m.pinging[id] {
-		return m.glyphs.Ellipsis()
+// latencyCell is the latency column for a server and how it should read: a
+// pending marker while a check is in flight, the milliseconds when one succeeded,
+// a short reason when it failed, and a dash when it was never measured. There is
+// no fake zero (§5.3), and a server a TCP check cannot measure says so rather
+// than reading as down. A good figure takes no colour; only a slow one asks to be
+// noticed.
+func (m Model) latencyCell(s app.ServerSummary) (string, tone) {
+	if s.UDP {
+		return m.cat.T("tui.lat.udp"), toneDim
 	}
-	r, ok := m.latency[id]
-	if !ok {
-		return dash
+	if m.pinging[s.ID] {
+		return m.glyphs.Ellipsis(), toneBusy
 	}
-	if r.OK {
-		return strconv.FormatInt(r.LatencyMs, 10) + "ms"
+	r, ok := m.latency[s.ID]
+	switch {
+	case !ok:
+		return dash, toneDim
+	case r.OK && r.LatencyMs >= latencyBad:
+		return fmtLatency(r.LatencyMs), toneBad
+	case r.OK && r.LatencyMs >= latencyWarn:
+		return fmtLatency(r.LatencyMs), toneWarn
+	case r.OK:
+		return fmtLatency(r.LatencyMs), toneText
+	case r.Error == "timeout":
+		return m.cat.T("tui.lat.timeout"), toneBad
+	case r.Error == "no endpoint":
+		return m.cat.T("tui.lat.noEndpoint"), toneBad
 	}
-	switch r.Error {
-	case "timeout":
-		return m.cat.T("tui.lat.timeout")
-	case "no endpoint":
-		return m.cat.T("tui.lat.noEndpoint")
-	default:
-		return m.cat.T("tui.lat.unreachable")
+	return m.cat.T("tui.lat.unreachable"), toneBad
+}
+
+// fmtLatency is a measured round trip. A connection inside the machine or the
+// house can take less than the clock's step, and "0 ms" would read as no
+// measurement at all.
+func fmtLatency(ms int64) string {
+	if ms < 1 {
+		return "<1 ms"
 	}
+	return strconv.FormatInt(ms, 10) + " ms"
 }
 
 // shortProto maps a long protocol name to its documented short label.

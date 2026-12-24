@@ -94,6 +94,7 @@ func (a *App) Run(ctx context.Context, in RunInput, onReady func(*Running), onEv
 	if len(in.Command) == 0 {
 		return nil, ErrNoCommand
 	}
+	in.AnyPort = true
 	r, err := a.Up(ctx, in.UpInput)
 	if err != nil {
 		return nil, err

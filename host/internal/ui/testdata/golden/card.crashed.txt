@@ -1,0 +1,24 @@
+ noctis               [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
+--------------------------------------------------------------------------------
+ * Disconnected from nl-ams-1: the core stopped              [Try again  Enter] 
+   the core exited: exit status 2                                               
+   4 shows the details - f finds another server                                 
+--------------------------------------------------------------------------------
+  SUBSCRIPTIONS  |  2 servers                                                   
+  acme       (2) |    NAME      LATENCY  STATE        PROTOCOL   TRANSPORT      
+  Manual     (2) | >  nl-ams-1        -               vless      -              
+                 |    jp-tyo-3        -  unsupported  trojan     -              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+--------------------------------------------------------------------------------
+ Enter connect  f fastest  a add  m reach  / find  ? help  q quit           1/2 

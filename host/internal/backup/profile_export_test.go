@@ -13,6 +13,8 @@ func TestExportProfileRoundTrips(t *testing.T) {
 		DirectGeoIP:  []string{"private"},
 		ProxyDomains: []string{"a.example"},
 		Final:        "proxy",
+		Unmatched:    "proxy",
+		GeoData:      &domain.GeoData{GeositeURL: "https://geo.example/geosite.dat"},
 		RuleOrder:    domain.ParseRuleOrder("proxy-direct-block"),
 	}
 	data := ExportProfile("Work", r)
@@ -28,8 +30,13 @@ func TestExportProfileRoundTrips(t *testing.T) {
 	}
 	got := parsed.Profile.Routing
 	if len(got.ProxyGeosite) != 1 || len(got.DirectGeoIP) != 1 || len(got.ProxyDomains) != 1 ||
-		got.Final != "proxy" || got.RuleOrder != "proxy-direct-block" {
+		got.Final != "proxy" || got.Unmatched != "proxy" || got.RuleOrder != "proxy-direct-block" {
 		t.Errorf("routing = %+v", got)
+	}
+	// The profile's own geo databases are the extension's to use; a trip through
+	// here must not lose them.
+	if got.GeoData == nil || got.GeoData.GeositeURL != "https://geo.example/geosite.dat" {
+		t.Errorf("geo data = %+v", got.GeoData)
 	}
 }
 

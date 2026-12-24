@@ -51,9 +51,31 @@ type Routing struct {
 	DirectGeoIP []string `json:"directGeoip,omitempty"`
 	BlockGeoIP  []string `json:"blockGeoip,omitempty"`
 
-	// Final is what an unmatched request does: proxy | direct.
-	Final     string    `json:"final,omitempty"`
+	// Final is not read by any core. The extension's editor stores "proxy" here
+	// for every profile it builds, while the traffic no rule matched has always
+	// gone direct; it is carried so that a backup comes back as it was.
+	Final string `json:"final,omitempty"`
+	// Unmatched is where the traffic no rule matched goes: proxy | direct.
+	// Absent means direct.
+	Unmatched string    `json:"unmatched,omitempty"`
 	RuleOrder RuleOrder `json:"ruleOrder,omitempty"`
+	// GeoData names the profile's own geo databases. The extension's helper
+	// fetches them; here they are only carried.
+	GeoData *GeoData `json:"geoData,omitempty"`
+}
+
+// GeoData is where a profile's own geosite.dat and geoip.dat are published.
+type GeoData struct {
+	GeositeURL string `json:"geositeUrl,omitempty"`
+	GeoipURL   string `json:"geoipUrl,omitempty"`
+}
+
+// Rest is where the traffic no rule matched goes: "proxy" or "direct".
+func (r *Routing) Rest() string {
+	if r != nil && r.Unmatched == "proxy" {
+		return "proxy"
+	}
+	return "direct"
 }
 
 // NewRouting is an empty rule set with the three mandatory buckets present, so
@@ -67,7 +89,7 @@ func (r *Routing) IsEmpty() bool {
 	return r == nil || (len(r.ProxyDomains)+len(r.DirectDomains)+len(r.BlockDomains)+
 		len(r.ProxyGeosite)+len(r.DirectGeosite)+len(r.BlockGeosite)+
 		len(r.ProxyGeoIP)+len(r.DirectGeoIP)+len(r.BlockGeoIP) == 0 &&
-		r.Mode == "" && r.Final == "" && r.RuleOrder == "")
+		r.Mode == "" && r.Final == "" && r.Unmatched == "" && r.RuleOrder == "")
 }
 
 // direction is which of the three buckets a rule feeds.

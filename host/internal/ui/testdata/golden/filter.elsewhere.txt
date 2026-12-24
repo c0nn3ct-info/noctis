@@ -1,0 +1,24 @@
+ noctis               [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
+--------------------------------------------------------------------------------
+ * Not connected                                                                
+   Local proxy: only apps set to its address, by the rules of "default"         
+   f finds the fastest server in this list - m changes what goes through it     
+--------------------------------------------------------------------------------
+  SUBSCRIPTIONS  |  0 of 2 servers found                                        
+  acme       (0) |                                                              
+  Manual     (1) |   No server in this list matches "germany"                   
+                 |                                                              
+                 |   1 server matches in another list. The numbers on the left  
+                 |   say where. Press left to go there.                         
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+--------------------------------------------------------------------------------
+ /germany  f fastest  a add  m reach  / find  r refresh  ? help  q quit         

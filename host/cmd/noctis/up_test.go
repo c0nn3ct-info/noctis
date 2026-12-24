@@ -86,6 +86,11 @@ func (w *syncWriter) String() string {
 	return w.b.String()
 }
 
+// startLimit is how long a test waits for a session to come up or go down. A
+// mode-2 session makes some forty calls to the fake networksetup each way, and
+// under -race every one of them starts slowly.
+const startLimit = 30 * time.Second
+
 // startUp runs `up` in the background under a context the test controls and
 // returns once the listener is announced (or the command failed).
 func startUp(t *testing.T, args ...string) (out, errw *syncWriter, cancel context.CancelFunc, done chan int) {
@@ -106,7 +111,7 @@ func startUp(t *testing.T, args ...string) (out, errw *syncWriter, cancel contex
 	out, errw = &syncWriter{}, &syncWriter{}
 	done = make(chan int, 1)
 	go func() { done <- run(append([]string{"up"}, args...), out, errw) }()
-	deadline := time.Now().Add(8 * time.Second)
+	deadline := time.Now().Add(startLimit)
 	for time.Now().Before(deadline) {
 		if strings.Contains(out.String(), "127.0.0.1") || strings.Contains(errw.String(), "noctis:") {
 			break
@@ -127,7 +132,7 @@ func waitExit(t *testing.T, done chan int) int {
 	select {
 	case code := <-done:
 		return code
-	case <-time.After(10 * time.Second):
+	case <-time.After(startLimit):
 		t.Fatal("up did not stop")
 	}
 	return 0
@@ -144,7 +149,7 @@ func TestUpCommand(t *testing.T) {
 	if code := waitExit(t, done); code != exitCancelled {
 		t.Fatalf("exit %d, stderr %q", code, errw.String())
 	}
-	for _, want := range []string{"Frankfurt · sing-box 1.13.21 · session ", "socks5://127.0.0.1:", "http://127.0.0.1:", "routing: rules", "Ctrl+C stops the core"} {
+	for _, want := range []string{"Frankfurt · sing-box 1.13.21 · session ", "socks5://127.0.0.1:", "http://127.0.0.1:", "routing: global", "Ctrl+C stops the core"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in:\n%s", want, out.String())
 		}
@@ -483,6 +488,24 @@ func TestUpHeaderWarnings(t *testing.T) {
 	}
 }
 
+// An address that is not the usual one says so: the programs set to the usual
+// one do not follow it.
+func TestUpHeaderBusyPort(t *testing.T) {
+	out := &strings.Builder{}
+	r := &app.Running{ID: "12345678abcd", Server: "Frankfurt", BusyPort: 23456,
+		Endpoints: []compile.Endpoint{{Kind: compile.EndpointMixed, Listen: "127.0.0.1", Port: 24000}}}
+	writeUpHeader(&env{out: out, cat: i18n.Default}, r)
+	if !strings.Contains(out.String(), "port 23456") {
+		t.Errorf("header:\n%s", out)
+	}
+	out.Reset()
+	r.BusyPort = 0
+	writeUpHeader(&env{out: out, cat: i18n.Default}, r)
+	if strings.Contains(out.String(), "taken") {
+		t.Errorf("header:\n%s", out)
+	}
+}
+
 // A profile shows in the header; a stream that ends without an exit is an
 // operation failure.
 func TestUpProfileAndClosedStream(t *testing.T) {
@@ -612,4 +635,45 @@ func TestStopCommand(t *testing.T) {
 	if _, _, code := exec(t, "stop"); code != exitError {
 		t.Errorf("no home: exit %d", code)
 	}
+}
+
+// The defaultMode setting is what `up` starts with when the command does not
+// say; `noctis config` describes it as that.
+func TestUpTakesTheDefaultMode(t *testing.T) {
+	sandbox(t)
+	useFakeNetworksetup(t)
+	installFakeCores(t, "sing-box")
+	exec(t, "add", trojanLink)
+	exec(t, "config", "set", "defaultMode", "2")
+	out, errw, cancel, done := startUp(t, "Frankfurt")
+	waitSays(t, out, "system proxy: the machine's")
+	cancel()
+	if code := waitExit(t, done); code != exitCancelled {
+		t.Fatalf("exit %d, stderr %q", code, errw.String())
+	}
+	// The command's own word wins.
+	out, _, cancel, done = startUp(t, "--system", "0", "Frankfurt")
+	waitSays(t, out, "Ctrl+C stops the core")
+	cancel()
+	waitExit(t, done)
+	if strings.Contains(out.String(), "system proxy: the machine's") {
+		t.Errorf("--system 0 set the system proxy:\n%s", out.String())
+	}
+	// A mode this machine cannot run is refused, and the refusal says why it was
+	// asked for: nothing on the command line did.
+	exec(t, "config", "set", "defaultMode", "3")
+	_, e, code := exec(t, "up", "Frankfurt")
+	if code != exitOperation || !strings.Contains(e, "Mode 3 comes from the defaultMode setting. `noctis up --system 0` connects without it.") {
+		t.Errorf("mode 3: exit %d, stderr %q", code, e)
+	}
+	if _, e, _ := exec(t, "up", "--system", "3", "Frankfurt"); strings.Contains(e, "defaultMode") {
+		t.Errorf("an explicit mode blamed on the setting: %q", e)
+	}
+}
+
+// waitSays waits until the output holds want: the header is written a line at a
+// time, and seeing its first line is not seeing the last.
+func waitSays(t *testing.T, out *syncWriter, want string) {
+	t.Helper()
+	waitFor(t, startLimit, want, func() bool { return strings.Contains(out.String(), want) })
 }

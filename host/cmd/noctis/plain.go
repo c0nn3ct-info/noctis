@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -687,6 +688,10 @@ func (p *plainUI) routes() error {
 			modes := []string{"global", "rules", "direct"}
 			i, picked := p.pick(p.e.cat.T("plain.routes.pickMode"), modes)
 			if !picked {
+				continue
+			}
+			if modes[i] == "rules" && !slices.ContainsFunc(profiles, func(pr app.ProfileSummary) bool { return pr.Active }) {
+				p.line(p.e.cat.T("plain.routes.noProfile"))
 				continue
 			}
 			p.step(func() error {

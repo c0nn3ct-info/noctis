@@ -1,0 +1,24 @@
+ Add to the rules                                                               
+                                                                                
+ site:                                                                          
+                                                                                
+ A name like youtube.com, or the address of a page. Several go at once, with    
+ spaces between. Lists: geosite:netflix, geoip:ru.                              
+                                                                                
+ * through the server     directly     blocked                                  
+ Tab changes where it goes                                                      
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+ [Cancel  esc]   [Add  Enter]                                                   

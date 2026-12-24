@@ -294,3 +294,52 @@ func TestRemoveRealError(t *testing.T) {
 		t.Error("remove from a read-only dir succeeded")
 	}
 }
+
+// When the baseline and our setting point at the same endpoints, the proxy
+// address cannot tell them apart; the rest of the settings do, so a session
+// that only changed the bypass list is still told from the baseline.
+func TestStepMatchesWithSameEndpoints(t *testing.T) {
+	before := svc("Wi-Fi", 8080)
+	before.Bypass = []string{"localhost"}
+	after := before
+	after.Bypass = []string{"localhost", "*.internal"}
+	step := Step{Service: "Wi-Fi", Before: before, After: after}
+
+	for name, tc := range map[string]struct {
+		current           systemproxy.Service
+		atBase, isApplied bool
+	}{
+		"the baseline":      {before, true, false},
+		"what was applied":  {after, false, true},
+		"another bypass":    {withBypass(before, "other"), false, false},
+		"a SOCKS proxy":     {withSOCKS(after), false, false},
+		"a PAC script":      {withPAC(before), false, false},
+		"another service":   {renamed(before, "Ethernet"), false, false},
+		"another entry id":  {withID(after, "x"), false, false},
+		"auto-discovery on": {withDiscovery(before), false, false},
+	} {
+		atBase, applied := step.Matches(tc.current)
+		if atBase != tc.atBase || applied != tc.isApplied {
+			t.Errorf("%s: Matches = (%v, %v), want (%v, %v)", name, atBase, applied, tc.atBase, tc.isApplied)
+		}
+	}
+
+	// With the endpoints different the answer is by endpoint alone.
+	other := svc("Wi-Fi", 9999)
+	if atBase, applied := (Step{Before: svc("Wi-Fi", 1), After: svc("Wi-Fi", 2)}).Matches(other); atBase || applied {
+		t.Errorf("a third endpoint matched: (%v, %v)", atBase, applied)
+	}
+}
+
+func withBypass(s systemproxy.Service, b ...string) systemproxy.Service { s.Bypass = b; return s }
+func withSOCKS(s systemproxy.Service) systemproxy.Service {
+	s.SOCKS = systemproxy.Proxy{Server: "127.0.0.1", Port: 1080, Enabled: true}
+	return s
+}
+func withPAC(s systemproxy.Service) systemproxy.Service {
+	s.PACURL, s.PACEnabled = "http://wpad/proxy.pac", true
+	return s
+}
+func renamed(s systemproxy.Service, n string) systemproxy.Service { s.Name = n; return s }
+func withID(s systemproxy.Service, id string) systemproxy.Service { s.ID = id; return s }
+func withDiscovery(s systemproxy.Service) systemproxy.Service     { s.AutoDiscovery = true; return s }

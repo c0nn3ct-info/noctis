@@ -1,12 +1,13 @@
- noctis · no [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
+ noctis      [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
 -----------------------------------------------------------------------
-  SUBSCRIPTIONS  |   NAME      PROTOCOL   TRANSPORT  LATENCY  STATE    
-  acme       (2) | > nl-ams-1  vless      -                -  idle     
-  Manual     (2) |   jp-tyo-3  trojan     -                -  unsupp   
-                 |                                                     
-                 |                                                     
-                 |                                                     
-                 |                                                     
+ * Not connected                                      [Connect  Enter] 
+   Local proxy, by the rules of "default"                              
+   f finds the fastest server - m changes what goes through it         
+-----------------------------------------------------------------------
+  SUBSCRIPTIONS  |  2 servers                                          
+  acme       (2) |    NAME      LATENCY  STATE        PROTOCOL         
+  Manual     (2) | >  nl-ams-1        -               vless            
+                 |    jp-tyo-3        -  unsupported  trojan           
                  |                                                     
                  |                                                     
                  |                                                     
@@ -20,5 +21,4 @@
                  |                                                     
                  |                                                     
 -----------------------------------------------------------------------
- not connected · mode 0 (m to change, Enter to connect)                
- ↵ connect  a add  p ping  r refresh  x stop  / filter  ? help     1/2 
+ Enter connect  f fastest  a add  m reach  / find  ? help  q quit  1/2 

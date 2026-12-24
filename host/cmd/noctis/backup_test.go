@@ -48,7 +48,7 @@ func TestBackupImportPreviewAndApply(t *testing.T) {
 	}
 
 	out, _, code = exec(t, "backup", "import", "--include-settings", path)
-	if code != exitOK || !strings.Contains(out, "Imported:") || !strings.Contains(out, "setting preferredCore: auto → xray") || !strings.Contains(out, "setting theme: dark → light") {
+	if code != exitOK || !strings.Contains(out, "Imported:") || !strings.Contains(out, "setting preferredCore: auto → xray") || !strings.Contains(out, "setting theme: auto → light") {
 		t.Errorf("exit %d, out:\n%s", code, out)
 	}
 	out, _, _ = exec(t, "ls")

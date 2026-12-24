@@ -1,12 +1,13 @@
- noctis · not connect [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
+ noctis               [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
 ────────────────────────────────────────────────────────────────────────────────
-  SUBSCRIPTIONS  │   NAME              PROTOCOL   TRANSPORT  LATENCY  STATE     
-  Manual     (2) │ > 🇯🇵 東京 tokyo-01  vless      -             42ms  idle      
-                 │   ascii-plain       vless      -          timeout  idle      
-                 │                                                              
-                 │                                                              
-                 │                                                              
-                 │                                                              
+ * Not connected                                                   [Connect  ↵] 
+   Local proxy: only apps set to its address                                    
+   f finds the fastest server in this list · m changes what goes through it     
+────────────────────────────────────────────────────────────────────────────────
+  SUBSCRIPTIONS  │  2 servers                                                   
+  Manual     (2) │    NAME              LATENCY  STATE        PROTOCOL          
+                 │ >  🇯🇵 東京 tokyo-01    42 ms               vless             
+                 │    ascii-plain       timeout               vless             
                  │                                                              
                  │                                                              
                  │                                                              
@@ -20,5 +21,4 @@
                  │                                                              
                  │                                                              
 ────────────────────────────────────────────────────────────────────────────────
- not connected · mode 0 (m to change, Enter to connect)                         
- ↵ connect  a add  p ping  r refresh  x stop  / filter  ? help  q quit      1/2 
+ ↵ connect  f fastest  a add  m reach  / find  p check  ? help  q quit      1/2 

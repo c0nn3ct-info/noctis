@@ -48,7 +48,7 @@ func (b *builder) singBox(s *domain.Server) ([]byte, error) {
 	}
 	var ruleSets []map[string]any
 	final := b.directTag()
-	if b.opts.Mode == domain.RoutingGlobal {
+	if b.restProxied() {
 		final = ProxyTag
 	}
 	if b.opts.Mode == domain.RoutingRules && b.opts.Routing != nil {
@@ -98,7 +98,7 @@ func (b *builder) singBoxLegacy(s *domain.Server) ([]byte, error) {
 	}
 	rules := []map[string]any{{"protocol": "dns", "outbound": "dns-out"}}
 	final := "direct"
-	if b.opts.Mode == domain.RoutingGlobal {
+	if b.restProxied() {
 		final = ProxyTag
 	}
 	if b.opts.Mode == domain.RoutingRules && b.opts.Routing != nil {

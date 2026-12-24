@@ -49,6 +49,65 @@ type tunWatchMsg struct {
 // back-off.
 type tunRearmMsg struct{ id string }
 
+// heldKind is a network Noctis keeps closed with no session of this interface's
+// behind it: after a power loss or a crash the service blocks everything from
+// boot, and whoever opens the interface then has no network and must read why.
+type heldKind int
+
+const (
+	heldNone  heldKind = iota
+	heldGrace          // for a session to come back, at most a minute
+	heldStuck          // blocked, or a teardown that has not finished: no end in sight
+)
+
+// heldAsks bounds the questions put to a service that does not answer: about a
+// minute of ticks, which a service starting with the machine is well within.
+const heldAsks = int(time.Minute / reloadInterval)
+
+// asksHeld says whether the next tick asks about the network again: while it is
+// held, and while the service has yet to answer. The interface can be up before
+// the service right after a boot, and what the service does first is hold it.
+func (m Model) asksHeld() bool {
+	return m.held != heldNone || m.heldUnanswered > 0 && m.heldUnanswered < heldAsks
+}
+
+// heldMsg is the capture's state, asked for as the interface opens and then on a
+// tick for as long as asksHeld.
+type heldMsg struct {
+	info privileged.TUNInfo
+	err  error
+}
+
+func (m Model) heldCmd() tea.Cmd {
+	svc := m.svc
+	return func() tea.Msg {
+		info, err := svc.TUNState()
+		return heldMsg{info: info, err: err}
+	}
+}
+
+// applyHeld takes heldMsg. Without a service there is nothing to hold the
+// network, and a session of this interface's has a watch of its own.
+func (m *Model) applyHeld(msg heldMsg) {
+	was := m.held
+	m.held = heldNone
+	if msg.err != nil {
+		m.heldUnanswered++
+	} else {
+		m.heldUnanswered = 0
+	}
+	switch {
+	case msg.err != nil || m.conn != nil:
+		return
+	case msg.info.Pending || msg.info.Phase == privileged.PhaseBlocked:
+		m.held = heldStuck
+	case msg.info.Phase == privileged.PhaseRecovering:
+		m.held = heldGrace
+	case was != heldNone && msg.info.Phase == privileged.PhaseOff && !m.connecting:
+		m.say(m.cat.T("tui.held.over"))
+	}
+}
+
 // tunDoneMsg is the outcome of a Retry or a Restore, and the state read right
 // after it, so the frame need not wait on the watch to show where it landed.
 type tunDoneMsg struct {
@@ -178,6 +237,9 @@ func (m Model) ForcedRestoreOnQuit() bool { return m.tunForcedQuit }
 // tunUpdate handles the mode-3 messages; ok is false for any other.
 func (m Model) tunUpdate(msg tea.Msg) (Model, tea.Cmd, bool) {
 	switch msg := msg.(type) {
+	case heldMsg:
+		m.applyHeld(msg)
+		return m, nil, true
 	case tunWatchMsg:
 		if !m.tunWatching(msg.id) {
 			return m, nil, true // a session that has ended: let its watch lapse
@@ -220,7 +282,7 @@ func (m Model) tunUpdate(msg tea.Msg) (Model, tea.Cmd, bool) {
 			m.tunDetail = present.Line(detail)
 		case msg.restore:
 			m.tunPhase, m.tunRestoreFailed, m.tunDetail, m.tunRestored = privileged.PhaseOff, false, "", true
-			m.flash, m.flashErr = m.cat.T("tui.tun.restored"), false
+			m.say(m.cat.T("tui.tun.restored"))
 			if msg.quit {
 				m.tunRestoredOnQuit = true
 				next, cmd := m.doQuit()
@@ -266,10 +328,10 @@ func (m Model) tunEndedKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch k.String() {
 	case "enter", "r":
 		m.tunBusy, m.pendingConnect = true, m.connMeta.ServerID
-		return m, m.disconnectCmd()
+		return m.disconnect()
 	case "x":
 		m.tunBusy = true
-		return m, m.disconnectCmd()
+		return m.disconnect()
 	case "q":
 		return m.quit()
 	}
@@ -304,18 +366,17 @@ func (m Model) tunSentence() string {
 // the keys that act there.
 func (m Model) tunSmall() string {
 	if m.tunEnded() {
-		return m.cat.T("tui.tun.endedSmall")
+		return m.keyName(m.cat.T("tui.tun.endedSmall"))
 	}
-	return m.cat.T("tui.tun.small")
+	return m.keyName(m.cat.T("tui.tun.small"))
 }
 
-// tunHints are the keys the fault's layer takes, for the rich keybar under it:
-// the backdrop's own hints would offer keys the layer holds.
-func (m Model) tunHints() []string {
+// tunHints are the keys the fault's layer takes, for the keybar under it.
+func (m Model) tunHints() []hint {
 	buttons := m.buttons()
-	out := make([]string, 0, len(buttons))
+	out := make([]hint, 0, len(buttons))
 	for _, b := range buttons {
-		out = append(out, b.key+" "+strings.ToLower(b.label))
+		out = append(out, hint{b.key, strings.ToLower(b.label)})
 	}
 	return out
 }

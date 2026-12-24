@@ -255,6 +255,18 @@ type builder struct {
 	warnings []string
 }
 
+// restProxied reports whether the traffic no rule named goes through the server:
+// all of it in global mode, and in rules mode what the profile says.
+func (b *builder) restProxied() bool {
+	switch b.opts.Mode {
+	case domain.RoutingGlobal:
+		return true
+	case domain.RoutingRules:
+		return b.opts.Routing.Rest() == "proxy"
+	}
+	return false
+}
+
 func (b *builder) warn(format string, args ...any) {
 	b.warnings = append(b.warnings, fmt.Sprintf(format, args...))
 }

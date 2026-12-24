@@ -52,7 +52,7 @@ func TestPaletteRunsOverlayAction(t *testing.T) {
 	if !m.(Model).palette {
 		t.Fatal("f2 did not open the palette")
 	}
-	m = typeKeys(m, "help")
+	m = typeKeys(m, "show the keys")
 	m, _ = m.Update(keyPress("enter"))
 	if !m.(Model).showHelp {
 		t.Error("running the help action did not open help")
@@ -62,9 +62,19 @@ func TestPaletteRunsOverlayAction(t *testing.T) {
 func TestPaletteNavigation(t *testing.T) {
 	m := paletteModel()
 	m, _ = m.Update(keyPress("ctrl+p"))
-	// Down twice, then run: the third entry is Traffic.
-	m, _ = m.Update(keyPress("down"))
-	m, _ = m.Update(keyPress("down"))
+	// Down to the entry that opens Traffic, then run it.
+	at := -1
+	for i, e := range m.(Model).paletteFiltered() {
+		if e.nameKey == "tui.screen.traffic" {
+			at = i
+		}
+	}
+	if at < 2 {
+		t.Fatalf("Traffic is entry %d", at)
+	}
+	for i := 0; i < at; i++ {
+		m, _ = m.Update(keyPress("down"))
+	}
 	m, _ = m.Update(keyPress("enter"))
 	if m.(Model).screen != ScreenTraffic {
 		t.Errorf("navigation ran the wrong action: screen %d", m.(Model).screen)
@@ -81,7 +91,7 @@ func TestPaletteClampAndEmpty(t *testing.T) {
 	}
 	// A query matching nothing shows the empty line and Enter is a no-op close.
 	m = typeKeys(m, "zzzzz")
-	if !strings.Contains(m.(Model).render(), "No matching command") {
+	if !strings.Contains(m.(Model).render(), "No command matches") {
 		t.Errorf("no empty line")
 	}
 	m, cmd := m.Update(keyPress("enter"))
@@ -150,7 +160,7 @@ func TestPaletteIsScopedToTheScreen(t *testing.T) {
 		return false
 	}
 	onServers := names(m)
-	if !has(onServers, "Add servers or a subscription") {
+	if !has(onServers, "Add a subscription or servers") {
 		t.Errorf("the servers screen does not offer its own actions: %v", onServers)
 	}
 	if has(onServers, "Create a routing profile") {
@@ -161,14 +171,14 @@ func TestPaletteIsScopedToTheScreen(t *testing.T) {
 	if !has(onRoutes, "Create a routing profile") {
 		t.Errorf("the routes screen does not offer its own actions: %v", onRoutes)
 	}
-	if has(onRoutes, "Add servers or a subscription") {
+	if has(onRoutes, "Add a subscription or servers") {
 		t.Errorf("the routes screen offered a servers action: %v", onRoutes)
 	}
 	// The screen switches and the global actions are offered everywhere.
 	for _, s := range []Screen{ScreenServers, ScreenRoutes, ScreenTraffic, ScreenLog, ScreenTunnels, ScreenSettings} {
 		m.screen = s
 		list := names(m)
-		if !has(list, "Keyboard help") || !has(list, "Servers") {
+		if !has(list, "Show the keys") || !has(list, "Servers") {
 			t.Errorf("screen %d is missing the global entries: %v", s, list)
 		}
 	}

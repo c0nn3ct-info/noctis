@@ -379,12 +379,12 @@ func TestUpMoreFailures(t *testing.T) {
 	a, _ := upApp(t, "sing-box", "mihomo")
 	ctx := context.Background()
 	// No port to be had.
-	oldFree := freePort
-	freePort = func() (int, error) { return 0, errors.New("no ports") }
+	oldSteady := steadyPort
+	steadyPort = func() (int, error) { return 0, errors.New("no ports") }
 	if _, err := a.Up(ctx, UpInput{Ref: "Frankfurt"}); err == nil || !strings.Contains(err.Error(), "no ports") {
 		t.Errorf("no ports: %v", err)
 	}
-	freePort = oldFree
+	steadyPort = oldSteady
 	// A server the matrix admits for mihomo that its builder refuses: anytls
 	// over REALITY, which no share link spells and a document can carry.
 	if _, err := a.Store.Update(0, func(st *store.State) error {
@@ -483,26 +483,6 @@ func TestProvisionGeo(t *testing.T) {
 	}
 	if err := copyFile(filepath.Join(from, "geoip.dat"), filepath.Join(f, "under", "x")); err == nil {
 		t.Error("unwritable destination accepted")
-	}
-}
-
-// The free-port seam and a port picker that fails.
-func TestEndpointsFor(t *testing.T) {
-	old := freePort
-	t.Cleanup(func() { freePort = old })
-	freePort = func() (int, error) { return 0, errors.New("no ports") }
-	if _, err := endpointsFor(domain.CoreSingBox, UpInput{}, store.Ports{}); err == nil {
-		t.Error("sing-box without a port succeeded")
-	}
-	if _, err := endpointsFor(domain.CoreXray, UpInput{Port: 1080}, store.Ports{}); err == nil {
-		t.Error("xray without an http port succeeded")
-	}
-	eps, err := endpointsFor(domain.CoreXray, UpInput{}, store.Ports{SOCKS: 1, HTTP: 2})
-	if err != nil || eps[0].Port != 1 || eps[1].Port != 2 {
-		t.Errorf("prefs: %+v %v", eps, err)
-	}
-	if _, err := old(); err != nil {
-		t.Errorf("the real picker: %v", err)
 	}
 }
 

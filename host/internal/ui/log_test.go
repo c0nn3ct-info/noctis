@@ -222,7 +222,7 @@ func TestLogExport(t *testing.T) {
 		t.Errorf("suggested path %q", got)
 	}
 	out := mm.(Model).render()
-	if !strings.Contains(out, "Export the log") || !strings.Contains(out, "Export  ↵") {
+	if !strings.Contains(out, "Export the log") || !strings.Contains(out, "Export  Enter") {
 		t.Errorf("export overlay:\n%s", out)
 	}
 	// Enter writes; the flash names the file.

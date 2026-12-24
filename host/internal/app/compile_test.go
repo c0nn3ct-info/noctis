@@ -22,7 +22,7 @@ func TestCompileDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compile: %v", err)
 	}
-	if res.Core != domain.CoreSingBox || res.Variant != compile.VariantSingBox || res.Format != "json" || res.Mode != domain.RoutingRules || !res.Redacted {
+	if res.Core != domain.CoreSingBox || res.Variant != compile.VariantSingBox || res.Format != "json" || res.Mode != domain.RoutingGlobal || !res.Redacted {
 		t.Errorf("result = %+v", res)
 	}
 	if strings.Contains(res.Config, "hunter2") || !strings.Contains(res.Config, domain.Redacted) {

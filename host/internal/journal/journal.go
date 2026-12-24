@@ -224,7 +224,7 @@ func (j *Journal) Remove() error {
 	if j.Phase != Restored && j.Phase != Conflicted {
 		return fmt.Errorf("refusing to remove a journal in phase %q", j.Phase)
 	}
-	if err := os.Remove(j.path); err != nil && !os.IsNotExist(err) {
+	if err := runtimefs.RemoveFile(j.path); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	return nil

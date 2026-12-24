@@ -30,6 +30,10 @@ type State struct {
 	Routing         Routing           `json:"routing"`
 	Preferences     Preferences       `json:"preferences"`
 	Selection       Selection         `json:"selection"`
+	// KeptPorts are the listener ports picked once and used from then on, when
+	// the preferences name none. They are this machine's, not the user's: a
+	// backup does not carry them.
+	KeptPorts Ports `json:"keptPorts"`
 	// ExchangeMetadata carries the browser-only settings a backup round-trip
 	// must not lose (accent, clipboard watch, WebRTC mitigation). Nothing here
 	// changes what the CLI, the TUI or the network does.
@@ -149,6 +153,11 @@ type Preferences struct {
 	FetchRoute  string `json:"fetchRoute,omitempty"` // auto | direct | tunnel
 	DefaultMode int    `json:"defaultMode"`          // 0 | 2 | 3
 
+	// NoConnectionCheck turns off the request the interface makes through the
+	// server after connecting. It is stored as the refusal, so a store written
+	// before it existed reads as the default: on.
+	NoConnectionCheck bool `json:"noConnectionCheck,omitempty"`
+
 	Ports Ports     `json:"ports"`
 	TUN   TUNPolicy `json:"tun"`
 }
@@ -175,7 +184,7 @@ func NewState() *State {
 			KeepServerOnSubscriptionDrop: true,
 			ShowLatency:                  true,
 			SpeedUnit:                    "bytes",
-			Theme:                        "dark",
+			Theme:                        "auto",
 			Color:                        "auto",
 			Glyphs:                       "unicode",
 			Mouse:                        true,
@@ -214,6 +223,23 @@ func (s *State) RoutingProfileByID(id string) *RoutingProfile {
 		}
 	}
 	return nil
+}
+
+// RoutingInForce is the routing a session runs with when the command does not
+// say: the stored mode and the profile in use, nil when there is none.
+//
+// Rules with no profile in use is global. It is how a store starts out, and what
+// removing the subscription that brought the profile leaves behind; taken
+// literally it sends everything direct, so the session comes up, says it is
+// connected, and carries nothing. "direct" is there for whoever wants that. The
+// store keeps "rules" all the same: it is what lets a profile the panel asks to
+// have enabled take effect, and a mode the user picked is left alone.
+func (s *State) RoutingInForce() (domain.RoutingMode, *RoutingProfile) {
+	p := s.RoutingProfileByID(s.Routing.ActiveProfileID)
+	if s.Routing.Mode == domain.RoutingRules && p == nil {
+		return domain.RoutingGlobal, nil
+	}
+	return s.Routing.Mode, p
 }
 
 // ServerByFingerprint finds a server that is the same tunnel as this one, which

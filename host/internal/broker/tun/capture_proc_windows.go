@@ -392,6 +392,9 @@ var captureIfaceName = namedCapture
 // NewGatewayPin is nil on Windows (see the file comment).
 func NewGatewayPin() (PinFunc, UnpinFunc) { return nil, nil }
 
+// NewGatewayRoute has no route to put back: the capture replaces none here.
+func NewGatewayRoute() (FindGatewayRouteFunc, RestoreGatewayRouteFunc) { return nil, nil }
+
 // NewResolverReader is nil on Windows (see the file comment).
 func NewResolverReader() func() ([]netip.Addr, error) { return nil }
 

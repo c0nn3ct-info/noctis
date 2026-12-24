@@ -32,7 +32,7 @@ func TestHappBuckets(t *testing.T) {
 		ProxyDomains: []string{}, DirectDomains: []string{"my-intranet.local"}, BlockDomains: []string{"ads.example"},
 		ProxyGeosite: []string{"youtube", "telegram"}, DirectGeosite: []string{"private", "microsoft"}, BlockGeosite: []string{"torrent"},
 		ProxyGeoIP: []string{"203.0.113.0/24"}, DirectGeoIP: []string{"private"}, BlockGeoIP: []string{"198.51.100.0/24"},
-		Mode: RoutingGlobal, RuleOrder: "block-proxy-direct",
+		Mode: RoutingGlobal, Unmatched: "proxy", RuleOrder: "block-proxy-direct",
 	}
 	if mustJSON(t, r) != mustJSON(t, want) {
 		t.Errorf("got  %s\nwant %s", mustJSON(t, r), mustJSON(t, want))
@@ -75,6 +75,14 @@ func TestHappRuleOrderAndGlobalProxy(t *testing.T) {
 	}
 	if ConvertHappJSON(map[string]any{"GlobalProxy": true}, "").Routing.Mode != RoutingGlobal || ConvertHappJSON(map[string]any{"GlobalProxy": false}, "").Routing.Mode != RoutingRules {
 		t.Error("boolean GlobalProxy misread")
+	}
+	// GlobalProxy is where the traffic no list names goes, so it has to reach
+	// the field the cores are built from.
+	if got := ConvertHappJSON(map[string]any{"GlobalProxy": true}, "").Routing; got.Rest() != "proxy" {
+		t.Errorf("GlobalProxy leaves the rest %q", got.Rest())
+	}
+	if got := ConvertHappJSON(map[string]any{"GlobalProxy": false}, "").Routing; got.Unmatched != "" || got.Rest() != "direct" {
+		t.Errorf("no GlobalProxy: unmatched %q, rest %q", got.Unmatched, got.Rest())
 	}
 	if !IsHappJSON(map[string]any{"BlockIp": []any{}}) || IsHappJSON(map[string]any{"outbounds": []any{}}) {
 		t.Error("IsHappJSON is wrong")

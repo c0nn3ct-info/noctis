@@ -11,19 +11,23 @@ import (
 // routesDetail is the side panel for the focused routing profile (§5.2): its
 // name and the fields the list has no room for.
 func (m Model) routesDetail(w int) []string {
-	if m.cursor < 0 || m.cursor >= len(m.profiles) {
+	p, ok := m.focusedProfile()
+	if !ok {
 		return []string{"", " " + m.cat.T("tui.detail.none")}
 	}
-	p := m.profiles[m.cursor]
 	out := []string{present.TruncateWidth(" "+present.Line(p.Name), w), ""}
 	add := func(labelKey, value string) {
 		if value != "" {
-			out = append(out, present.TruncateWidth("  "+m.cat.T(labelKey)+": "+value, w))
+			out = append(out, present.TruncateWidth("  "+m.cat.T(labelKey)+": "+present.Line(value), w))
 		}
 	}
-	add("tui.detail.source", p.Source)
+	if p.Subscription == "" { // its own line says it, with the name
+		add("tui.detail.source", m.profileSource(p.Source))
+	}
 	add("tui.detail.rules", strconv.Itoa(p.Rules))
-	add("tui.detail.final", p.Final)
+	if p.Final != "" {
+		add("tui.detail.final", m.cat.T("tui.rules.to."+p.Final))
+	}
 	add("tui.detail.subscription", p.Subscription)
 	add("tui.detail.forkedFrom", p.ForkedFrom)
 	if p.Active {
@@ -39,29 +43,36 @@ func (m Model) routesDetail(w int) []string {
 	return out
 }
 
+// profileSource is where a profile came from, in words; a kind this version does
+// not know is shown as it is stored.
+func (m Model) profileSource(source string) string {
+	switch source {
+	case "user", "imported", "system":
+		return m.cat.T("tui.source." + source)
+	}
+	return present.Line(source)
+}
+
 // tunnelsDetail is the side panel for the focused session (§5.2): the registry
 // record as this reader saw it.
 func (m Model) tunnelsDetail(w int) []string {
-	if m.cursor < 0 || m.cursor >= len(m.sessions) {
+	s, ok := m.focusedSession()
+	if !ok {
 		return []string{"", " " + m.cat.T("tui.detail.none")}
 	}
-	s := m.sessions[m.cursor]
-	out := []string{present.TruncateWidth(" "+short(s.ID), w), ""}
+	out := []string{present.TruncateWidth(" "+sessionName(s), w), ""}
 	add := func(labelKey, value string) {
 		if value != "" {
-			out = append(out, present.TruncateWidth("  "+m.cat.T(labelKey)+": "+value, w))
+			out = append(out, present.TruncateWidth("  "+m.cat.T(labelKey)+": "+present.Line(value), w))
 		}
 	}
-	surface := s.Surface
-	if surface == surfaceBrowser {
-		surface = m.cat.T("session.surface.browser")
-	}
-	add("tui.detail.surface", surface)
+	add("tui.detail.id", short(s.ID))
+	add("tui.detail.surface", m.openedBy(s))
 	add("tui.detail.core", s.Core)
-	add("tui.detail.mode", strconv.Itoa(s.Mode))
-	state := present.Line(s.Lifecycle)
+	add("tui.detail.reach", m.reachName(s.Mode))
+	state := s.Lifecycle
 	if !s.Alive {
-		state = m.cat.T("status.stale")
+		state = m.cat.T("tui.state.stale")
 	}
 	add("tui.detail.state", state)
 	return out
@@ -98,12 +109,12 @@ func (m Model) serverDetailFull() []string {
 	lines := []string{" " + m.cat.T("tui.detail.title", "name", present.Line(s.Name)), ""}
 	add := func(labelKey, value string) {
 		if value != "" {
-			lines = append(lines, present.TruncateWidth("  "+m.cat.T(labelKey)+": "+value, m.width))
+			lines = append(lines, present.TruncateWidth("  "+m.cat.T(labelKey)+": "+present.Line(value), m.width))
 		}
 	}
 	add("server.protocol", s.Protocol)
 	if s.Host != "" {
-		add("server.endpoint", present.Line(domain.JoinHostPort(s.Host, s.Port)))
+		add("server.endpoint", domain.JoinHostPort(s.Host, s.Port))
 	}
 	add("server.transport", s.Transport)
 	add("server.security", s.Security)
@@ -113,11 +124,16 @@ func (m Model) serverDetailFull() []string {
 	if len(s.Unsupported) > 0 {
 		add("server.unsupported", strings.Join(s.Unsupported, ", "))
 	}
-	add("tui.detail.source", s.Source)
-	add("tui.detail.subscription", s.Subscription)
+	if s.SubscriptionID == "" {
+		add("tui.detail.source", s.Source)
+	}
+	add("tui.detail.subscription", m.subTitle(s.SubscriptionID, s.Subscription))
 	add("server.fingerprint", s.Fingerprint)
-	if r, ok := m.latency[s.ID]; ok && r.OK {
-		add("tui.col.latency", strconv.FormatInt(r.LatencyMs, 10)+"ms")
+	switch r, ok := m.latency[s.ID]; {
+	case s.UDP:
+		add("tui.detail.latency", m.cat.T("tui.lat.udp.why"))
+	case ok && r.OK:
+		add("tui.detail.latency", fmtLatency(r.LatencyMs))
 	}
 	return lines
 }

@@ -45,6 +45,10 @@ type palette struct {
 	yellow    string
 	cyan      string // download speed
 	magenta   string // upload speed
+	// The status colours as drawn on the selected row. The night scheme's read
+	// there as they are; the day scheme's lose too much contrast against the
+	// darker fill (3.8 to 4.4 to one) and are taken darker still.
+	greenSel, redSel, yellowSel string
 }
 
 var tokyoNight = palette{
@@ -52,6 +56,7 @@ var tokyoNight = palette{
 	fgDim: "#a9b1d6", fgFaint: "#7f849c", border: "#3b4261", borderDim: "#24283b",
 	sel: "#2a2f45", green: "#9ece6a", red: "#f7768e", yellow: "#e0af68",
 	cyan: "#7dcfee", magenta: "#bb9af7",
+	greenSel: "#9ece6a", redSel: "#f7768e", yellowSel: "#e0af68",
 }
 
 var tokyoNightDay = palette{
@@ -59,6 +64,7 @@ var tokyoNightDay = palette{
 	fgDim: "#4c536f", fgFaint: "#59617f", border: "#a8aecb", borderDim: "#c4c8da",
 	sel: "#c4c8da", green: "#3f6423", red: "#b4234f", yellow: "#6f5128",
 	cyan: "#005f7a", magenta: "#7137ad",
+	greenSel: "#345420", redSel: "#9a1a40", yellowSel: "#5f4420",
 }
 
 // paletteFor maps a theme name to its palette; light is the day scheme, every
@@ -89,6 +95,7 @@ type richStyles struct {
 	modalBad lipgloss.Style // overlay window for a consequential choice
 	btnGreen lipgloss.Style // footer button: the safe or expected choice
 	btnRed   lipgloss.Style // footer button: the consequential one
+	btnQuiet lipgloss.Style // a button that does not ask to be pressed
 	inputHot lipgloss.Style // focused field border
 	green    lipgloss.Style
 	red      lipgloss.Style
@@ -110,7 +117,7 @@ func newRichStyles(p palette) richStyles {
 		faint:    lipgloss.NewStyle().Foreground(col(p.fgFaint)),
 		key:      lipgloss.NewStyle().Foreground(col(p.accent)).Bold(true),
 		caret:    lipgloss.NewStyle().Foreground(col(p.accent)).Bold(true),
-		badge:    lipgloss.NewStyle().Background(col(p.accent)).Foreground(col(p.bg)).Bold(true).Padding(0, 1),
+		badge:    lipgloss.NewStyle().Background(col(p.accent)).Foreground(col(p.bg)).Bold(true),
 		tabIdle:  lipgloss.NewStyle().Foreground(col(p.fgDim)),
 		panel:    lipgloss.NewStyle().Border(border).BorderForeground(col(p.border)).Padding(0, 1),
 		divider:  lipgloss.NewStyle().Foreground(col(p.border)),
@@ -122,6 +129,7 @@ func newRichStyles(p palette) richStyles {
 		// cannot band the way a multi-span card would.
 		btnGreen: lipgloss.NewStyle().Background(col(p.green)).Foreground(col(p.bg)).Bold(true).Padding(0, 2),
 		btnRed:   lipgloss.NewStyle().Background(col(p.red)).Foreground(col(p.bg)).Bold(true).Padding(0, 2),
+		btnQuiet: lipgloss.NewStyle().Background(col(p.sel)).Foreground(col(p.fgBright)).Bold(true).Padding(0, 2),
 		inputHot: lipgloss.NewStyle().Foreground(col(p.fg)),
 		green:    lipgloss.NewStyle().Foreground(col(p.green)),
 		red:      lipgloss.NewStyle().Foreground(col(p.red)),

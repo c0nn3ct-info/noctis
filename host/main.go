@@ -17,7 +17,7 @@ import (
 
 // Multi-core helper: hello reports `cores` (+ per-core versions). The extension
 // treats a missing `cores` field in the hello ack as a pre-multi-core helper.
-var hostVersion = "1.8.0"
+var hostVersion = "1.9.0"
 
 type incomingMsg struct {
 	ID   string          `json:"id"`

@@ -149,10 +149,10 @@ func (r *Registry) Write(rec *Record) error {
 
 // Remove withdraws a record and the session's directory. Absent is fine.
 func (r *Registry) Remove(id string) error {
-	if err := os.Remove(r.path(id)); err != nil && !os.IsNotExist(err) {
+	if err := runtimefs.RemoveFile(r.path(id)); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if err := os.RemoveAll(r.SessionDir(id)); err != nil {
+	if err := runtimefs.RemoveTree(r.SessionDir(id)); err != nil {
 		return err
 	}
 	return nil

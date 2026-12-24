@@ -118,7 +118,9 @@ func ConvertHappJSON(doc map[string]any, routingEnable string) *HappRouting {
 	}
 	r.Mode = RoutingRules
 	if truthy(doc["GlobalProxy"]) {
-		r.Mode = RoutingGlobal
+		// The profile runs in rules mode either way: what GlobalProxy says is
+		// where the traffic none of its lists names goes.
+		r.Mode, r.Unmatched = RoutingGlobal, "proxy"
 	}
 	r.RuleOrder = ParseRuleOrder(asStr(doc["RouteOrder"]))
 	return &HappRouting{

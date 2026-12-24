@@ -1,0 +1,24 @@
+ noctis               1 Servers [2 Routes] 3 Traffic 4 Log 5 Tunnels 6 Settings 
+--------------------------------------------------------------------------------
+ Rules of "work" - from "acme", read-only; f makes a copy to change             
+ example.org and every name under it: directly.                                 
+                                                                                
+   SITE                                              GOES                       
+>  example.org                                       directly                   
+   *.ru                                              directly                   
+   geoip:ru                                          directly                   
+   youtube.com                                       through the server         
+   news.example.org                                  through the server         
+   geosite:netflix                                   through the server         
+   ads.example.net                                   blocked                    
+   every other site                                  directly                   
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+--------------------------------------------------------------------------------
+ Not connected - Local proxy                                                    
+ f copy  esc back  ? help  q quit                                           1/8 

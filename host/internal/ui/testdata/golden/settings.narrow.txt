@@ -2,13 +2,13 @@
 ------------------------------------------------------------
  [Connection]  Library   Interface                          
                                                             
- CONNECTION                                                 
- ▸ preferredCore                ‹ auto ›                    
-     which core to prefer when several can run a server     
-   socksPort                    1080                        
-                                                            
-                                                            
-                                                            
+   CONNECTION                                               
+ > Proxy port         1080                                  
+     The port of the local proxy. With 0 noctis picks one   
+     the first time and uses it from then on, so the        
+     address given to apps stays the same.                  
+     noctis config name: socksPort                          
+   Preferred core     automatic                             
                                                             
                                                             
                                                             
@@ -17,4 +17,4 @@
                                                             
                                                             
 ------------------------------------------------------------
- not connected · mode 0  ↵ edit  space toggle           1/2 
+ Not connected - Local proxy  Enter change  ? help  q quit  

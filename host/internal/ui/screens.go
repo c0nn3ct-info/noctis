@@ -4,67 +4,177 @@ import (
 	"strconv"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-
+	"noctis/internal/app"
 	"noctis/internal/present"
 )
 
-// routesBody renders the routing profiles (screen 2, §5.2): name, source, rule
-// count, the active one marked. The rule set of the selected profile belongs in
-// the detail panel, which arrives with the split layout.
-func (m Model) routesBody() []string {
-	if len(m.profiles) == 0 {
-		return m.emptyFlat(m.width, m.emptyRoutes())
+// The list screens other than Servers: routing, the live session's traffic, its
+// log, and every session on the machine. Each is laid out once with paint, so the
+// coloured frame and the plain one say the same words.
+
+// routingRows is how many lines the Routes screen spends on the routing mode over
+// the list of profiles: the choice, what it means, and a blank.
+const routingRows = 3
+
+// profileInUse is the routing profile in use, ok only when there is one.
+func (m Model) profileInUse() (app.ProfileSummary, bool) {
+	for i := range m.profiles {
+		if m.profiles[i].Active {
+			return m.profiles[i], true
+		}
 	}
-	// Four leading columns, not three: the rows spend caret, in-use mark and a
-	// space before the name, and a header a column short of them puts every
-	// value one place right of the word that names it.
-	head := "    " + padCol(m.colHead("tui.col.name"), 28, false) + "  " +
-		padCol(m.colHead("tui.col.source"), 10, false) + "  " + padCol(m.colHead("tui.col.rules"), 8, true)
-	out := []string{head}
+	return app.ProfileSummary{}, false
+}
+
+// activeProfile is the name of the routing profile in use.
+func (m Model) activeProfile() (string, bool) {
+	p, ok := m.profileInUse()
+	return present.Line(p.Name), ok
+}
+
+// effectiveRouting is the routing a connection is started with. Rules with no
+// profile in use is global, as it is for the commands (store.RoutingInForce).
+func (m Model) effectiveRouting() string {
+	mode := m.routingMode()
+	if _, ok := m.activeProfile(); mode == "rules" && !ok {
+		return "global"
+	}
+	return mode
+}
+
+// routingLines is the routing mode: the three choices with their keys, the one in
+// force marked, and what it does.
+func (m Model) routingLines(w int) []string {
+	cur := m.effectiveRouting()
+	line := " " + m.paint(toneDim, m.cat.T("tui.routing.title"))
+	for _, c := range [][3]string{
+		{"global", "G", "tui.routing.global"}, {"rules", "R", "tui.routing.rules"}, {"direct", "D", "tui.routing.direct"},
+	} {
+		mark, label := " ", toneDim
+		if c[0] == cur {
+			mark, label = m.cardMark(false), toneStrong
+		}
+		line += "   " + m.paint(toneGood, mark) + m.paint(toneKey, c[1]) + " " + m.paint(label, m.cat.T(c[2]))
+	}
+	what := ""
+	switch p, _ := m.profileInUse(); cur {
+	case "global":
+		what = m.cat.T("tui.routing.global.what")
+	case "rules":
+		key := "tui.routing.rules.what"
+		if p.Final == "proxy" {
+			key = "tui.routing.rules.rest"
+		}
+		what = m.cat.T(key, "name", present.Line(p.Name))
+	case "direct":
+		what = m.cat.T("tui.routing.direct.what")
+	}
+	return []string{line, " " + m.paint(toneText, truncEllipsis(what, w-1))}
+}
+
+// routesBody renders the routing profiles (screen 2, §5.2): name, source, rule
+// count, the one in use marked.
+func (m Model) routesBody(w int) []string {
+	if len(m.profiles) == 0 {
+		return m.emptyLines(w, m.nothing("tui.empty.routes", "tui.empty.routes.why", "tui.empty.routes.make"))
+	}
+	const sourceW, rulesW = 12, 5
+	nameW := clamp(w-serverMarkW-2-sourceW-2-rulesW, 12, 32)
+	out := []string{m.paint(toneDim, strings.Repeat(" ", serverMarkW)+padCol(m.colHead("tui.col.name"), nameW, false)+"  "+
+		padCol(m.colHead("tui.col.source"), sourceW, false)+"  "+padCol(m.colHead("tui.col.rules"), rulesW, true))}
 	start, end := m.listWindow(len(m.profiles))
 	for i := start; i < end; i++ {
-		p := m.profiles[i]
-		// The in-use mark is ASCII on purpose: a bullet is East-Asian-ambiguous
-		// and draws two cells on a terminal in wide mode, which would shift every
-		// column to its right on that row alone.
+		p, focused := m.profiles[i], i == m.cursor
 		mark := " "
 		if p.Active {
-			mark = "*"
+			mark = m.cardMark(false)
 		}
-		out = append(out, caret(i == m.cursor)+mark+" "+padCol(present.Line(p.Name), 28, false)+"  "+
-			padCol(p.Source, 10, false)+"  "+padCol(strconv.Itoa(p.Rules), 8, true))
+		row := m.markCells(focused, toneGood, mark) +
+			m.paintRow(focused, toneText, nameColumn(p.Name, nameW)) +
+			m.paintRow(focused, toneDim, "  "+padCol(m.profileSource(p.Source), sourceW, false)+"  "+padCol(strconv.Itoa(p.Rules), rulesW, true))
+		out = append(out, m.selectFlat(focused, row))
 	}
 	return out
 }
 
-// caret is the focus marker: a leading caret for the cursor row, else a space,
-// keeping the same width so the columns do not shift.
-func caret(focus bool) string {
-	if focus {
-		return "> "
+// markCells is the three columns before a name: the cursor's mark, the row's own
+// in tone t, and a space.
+func (m Model) markCells(focused bool, t tone, mark string) string {
+	caret := " "
+	if focused {
+		caret = strings.TrimSpace(m.caretMark())
 	}
-	return "  "
+	return m.paintRow(focused, toneKey, caret) + m.paintRow(focused, t, mark) + m.paintRow(focused, toneText, " ")
 }
 
 // tunnelsBody renders the observed sessions (screen 5): the registry as it is,
-// with liveness. An empty list is not proof nothing runs — only that this
-// reader saw no record (§5.2).
-func (m Model) tunnelsBody() []string {
+// with liveness, each by the server it runs to. An empty list is not proof nothing
+// runs — only that this reader saw no record (§5.2).
+func (m Model) tunnelsBody(w int) []string {
 	if len(m.sessions) == 0 {
-		return m.emptyFlat(m.width, m.emptyTunnels())
+		return m.emptyLines(w, m.nothing("tui.empty.tunnels", "tui.empty.tunnels.why"))
 	}
-	head := "  " + padCol(m.colHead("tui.col.session"), 10, false) + "  " + padCol(m.colHead("tui.col.surface"), 8, false) + "  " +
-		padCol(m.colHead("tui.col.core"), 9, false) + "  " + padCol(m.colHead("tui.col.mode"), 5, true) + "  " + padCol(m.colHead("tui.col.state"), 12, false)
-	out := []string{head}
+	surfaceW, coreW, reachW, stateW := 14, 9, 13, 13
+	fixed := serverMarkW + 2 + surfaceW + 2 + reachW + 2 + stateW
+	if w-fixed-2-coreW < 16 {
+		coreW = 0 // the core is in the details; the name is what a row is found by
+	} else {
+		fixed += 2 + coreW
+	}
+	nameW := clamp(w-fixed, 8, 32)
+	head := strings.Repeat(" ", serverMarkW) + padCol(m.colHead("tui.col.server"), nameW, false) + "  " + padCol(m.colHead("tui.col.state"), stateW, false) +
+		"  " + padCol(m.colHead("tui.col.reach"), reachW, false) + "  " + padCol(m.colHead("tui.col.surface"), surfaceW, false)
+	if coreW > 0 {
+		head += "  " + padCol(m.colHead("tui.col.core"), coreW, false)
+	}
+	out := []string{m.paint(toneDim, head)}
 	start, end := m.listWindow(len(m.sessions))
 	for i := start; i < end; i++ {
-		s := m.sessions[i]
-		state := m.sessionState(s)
-		out = append(out, caret(i == m.cursor)+padCol(short(s.ID), 10, false)+"  "+padCol(s.Surface, 8, false)+"  "+
-			padCol(s.Core, 9, false)+"  "+padCol(strconv.Itoa(s.Mode), 5, true)+"  "+padCol(truncEllipsis(state, 12), 12, false))
+		s, focused := m.sessions[i], i == m.cursor
+		state, stateTone := m.sessionState(s)
+		mark := " "
+		if m.ownSession(s) {
+			mark = m.cardMark(false)
+		}
+		row := m.markCells(focused, toneGood, mark) + m.paintRow(focused, toneText, nameColumn(sessionName(s), nameW)+"  ") +
+			m.paintRow(focused, stateTone, padCol(truncEllipsis(state, stateW), stateW, false)) +
+			m.paintRow(focused, toneDim, "  "+padCol(m.reachName(s.Mode), reachW, false)+"  "+padCol(truncEllipsis(m.openedBy(s), surfaceW), surfaceW, false))
+		if coreW > 0 {
+			row += m.paintRow(focused, toneDim, "  "+padCol(present.Line(s.Core), coreW, false))
+		}
+		out = append(out, m.selectFlat(focused, row))
 	}
 	return out
+}
+
+// sessionName is what a session is called on the screen: its server, or the short
+// form of its id when the record has no name.
+func sessionName(s Session) string {
+	if name := present.Line(s.Server); name != "" {
+		return name
+	}
+	return short(s.ID)
+}
+
+// openedBy is what started a session, as the reader knows it. The registry calls
+// everything noctis runs by itself "system", this window and `noctis up` alike.
+func (m Model) openedBy(s Session) string {
+	switch {
+	case m.ownSession(s):
+		return m.cat.T("tui.opened.here")
+	case s.Surface == surfaceBrowser:
+		return m.cat.T("session.surface.browser")
+	case s.Surface == "run":
+		return m.cat.T("tui.opened.run")
+	case s.Surface == "system":
+		return m.cat.T("tui.opened.noctis")
+	}
+	return present.Line(s.Surface)
+}
+
+// ownSession reports whether a session is the one this interface runs.
+func (m Model) ownSession(s Session) bool {
+	return m.conn != nil && s.ID != "" && s.ID == m.connMeta.ID
 }
 
 // short shortens an id to eight characters, matching the CLI.
@@ -78,32 +188,51 @@ func short(id string) string {
 // logBody renders the active session's log (screen 4): the core's output,
 // sanitised, under a header that says what the view is doing — following the
 // tail or held still, which level it is filtered to, how much of the log it is
-// showing, and how many lines the ring has dropped (§5.4, §5.12). With no
-// session it explains how to start one or shows the last connect error.
-func (m Model) logBody(n int) []string {
-	out := []string{m.logHeader()}
+// showing, and how many lines the ring has dropped (§5.4, §5.12). With no output
+// it says why there is none, or how the last connection ended.
+func (m Model) logBody(w, n int) []string {
+	out := []string{m.paint(toneDim, m.logHeader())}
 	if len(m.connLog) == 0 {
-		switch {
-		case m.connErr != "":
-			return append(out, "", "  "+m.connErr)
-		case m.conn != nil:
-			return append(out, "", "  "+m.cat.T("tui.log.waiting"))
+		if m.connErr != "" && !m.connecting {
+			out = append(out, "", "  "+m.paint(toneStrong, m.connCard().title), "")
+			for _, ln := range wrapWidth(m.connErr, w-4) {
+				out = append(out, "  "+m.paint(toneText, ln))
+			}
+			return out
 		}
-		return append(out, "", "  "+m.cat.T("tui.log.empty"))
+		text := m.cat.T("tui.log.empty")
+		switch {
+		case m.connecting:
+			text = m.cat.T("tui.card.connecting.what")
+		case m.conn != nil:
+			text = m.cat.T("tui.log.waiting")
+		}
+		for _, ln := range append([]string{""}, wrapWidth(text, w-4)...) {
+			out = append(out, "  "+m.paint(toneText, ln))
+		}
+		return out
 	}
-	lines := m.logLines()
-	if len(lines) == 0 {
-		return append(out, "", "  "+m.cat.T("tui.log.filtered"))
+	if len(m.logLines()) == 0 {
+		return append(out, "", "  "+m.paint(toneText, m.cat.T("tui.log.filtered")))
 	}
-	start := m.logStart()
-	end := start + n - 1 // the header takes a row
-	if end > len(lines) {
-		end = len(lines)
-	}
-	for _, line := range lines[start:end] {
-		out = append(out, "  "+line)
+	for _, row := range m.logRows(n - 1) { // the header takes a row
+		out = append(out, strings.Repeat(" ", logIndent)+m.paint(row.tone, row.text))
 	}
 	return out
+}
+
+// logTone colours a line by the level the core gave it. Ordinary output stays
+// ordinary: a page where everything is coloured hides the line that matters.
+func logTone(line string) tone {
+	switch lineLevel(line) {
+	case logLevelError:
+		return toneBad
+	case logLevelWarn:
+		return toneWarn
+	case logLevelAll:
+		return toneDim
+	}
+	return toneText
 }
 
 // logHeader is the log's own column-header row: the follow state, the level
@@ -137,98 +266,118 @@ func logLevelName(level int) string {
 	return "all"
 }
 
-// trafficBody renders the live session's traffic (screen 3): download and
-// upload speed with cumulative totals. A core without a stats controller (xray)
-// says so; before the first sample it waits (§«Статистика»: no fake zero).
-func (m Model) trafficBody(w int) []string {
+// trafficBody renders the live session (screen 3): the two rates and the shape of
+// the minutes behind them, then what the session is — its totals, how far it
+// reaches, the addresses it listens on, and how to use them. A core that counts
+// nothing (xray) says so and still shows the rest: the addresses are what a
+// reader most often comes here for (§«Статистика»: no fake zero).
+func (m Model) trafficBody(w, n int) []string {
 	if m.conn == nil {
-		return m.emptyFlat(w, m.nothing("tui.traffic.none", "tui.traffic.none.how"))
+		return m.emptyLines(w, m.nothing("tui.traffic.none", "tui.traffic.none.how"))
 	}
-	if !m.trafOK {
-		if m.connMeta.Core == "xray" {
-			return m.emptyFlat(w, m.nothing("tui.traffic.unsupported", "tui.traffic.unsupported.why"))
+	var out []string
+	session := m.sessionLines(w)
+	switch {
+	case m.trafOK:
+		out = m.rateLines(w)
+		if len(out)+1+len(session) > n {
+			out = out[:2] // on a short frame the graph gives way to the addresses
 		}
-		return m.emptyFlat(w, m.nothing("tui.traffic.waiting", "tui.traffic.waiting.why"))
+	case m.connMeta.Core == "xray":
+		out = m.emptyLines(w, m.nothing("tui.traffic.unsupported", "tui.traffic.unsupported.why"))
+	default:
+		out = m.emptyLines(w, m.nothing("tui.traffic.waiting", "tui.traffic.waiting.why"))
 	}
-	return m.trafficLines(w, nil)
+	return append(append(out, ""), session...)
 }
 
-// trafficLines is the live session's traffic: the two rates and the peak, a
-// sparkline apiece for the minutes behind them, and a row of tiles for the
-// totals and the session itself. style, when given, paints it for the rich
-// path; the flat path passes nil and gets the same words.
-func (m Model) trafficLines(w int, rs *richStyles) []string {
-	paint := func(style func(richStyles) lipgloss.Style, s string) string {
-		if rs == nil {
-			return s
-		}
-		return style(*rs).Render(s)
-	}
-	cyan := func(s string) string { return paint(func(r richStyles) lipgloss.Style { return r.cyan }, s) }
-	magenta := func(s string) string { return paint(func(r richStyles) lipgloss.Style { return r.magenta }, s) }
-	dim := func(s string) string { return paint(func(r richStyles) lipgloss.Style { return r.dim }, s) }
-	title := func(s string) string { return paint(func(r richStyles) lipgloss.Style { return r.title }, s) }
-
+// rateLines is the two rates and the peak, and a sparkline apiece for the minutes
+// behind them.
+func (m Model) rateLines(w int) []string {
 	down, up := m.downHist.slice(), m.upHist.slice()
-	peak := m.downHist.max()
-	if u := m.upHist.max(); u > peak {
-		peak = u
-	}
 	// The two sparklines share one scale: drawn against their own maxima they
 	// would say the upload matched the download whenever both were steady.
-	axisW := present.Width(fmtBytes(peak))
-	if l := present.Width(fmtBytes(0)); l > axisW {
-		axisW = l
-	}
-	graphW := w - axisW - 5
-	if graphW < 8 {
-		graphW = 8
-	}
-	head := "  " + cyan(m.cat.T("tui.traffic.down", "speed", fmtRate(m.trafDownSpeed))) + "   " +
-		magenta(m.cat.T("tui.traffic.up", "speed", fmtRate(m.trafUpSpeed)))
+	peak := maxInt64(m.downHist.max(), m.upHist.max())
+	axisW := present.Width(m.rate(peak))
+	graphW := maxInt(w-axisW-5, 8)
+	head := "  " + m.paint(toneDown, m.cat.T("tui.traffic.down", "speed", m.rate(m.trafDownSpeed))) + "   " +
+		m.paint(toneUp, m.cat.T("tui.traffic.up", "speed", m.rate(m.trafUpSpeed)))
 	if peak > 0 {
-		head += "   " + dim(m.cat.T("tui.traffic.peak", "speed", fmtRate(peak)))
+		head += "   " + m.paint(toneDim, m.cat.T("tui.traffic.peak", "speed", m.rate(peak)))
 	}
-	out := []string{"", head, ""}
+	out := []string{"", head}
 	// The graph needs something to draw. One sample is a dot, not a shape, so
 	// until there are two the screen shows the numbers alone rather than a line
 	// that suggests history it does not have.
-	if len(down) > 1 {
-		window := fmtSpan(trafficWindow())
-		out = append(out,
-			"  "+dim(padCol(fmtBytes(peak), axisW, true))+"  "+cyan(spark(down, peak, graphW)),
-			"  "+dim(padCol("0", axisW, true))+"  "+magenta(spark(up, peak, graphW)),
-			"  "+dim(padCol("", axisW, true)+"  "+padCol("-"+window, graphW-3, false)+"now"),
-			"")
+	if len(down) > 1 && peak > 0 {
+		now := m.cat.T("tui.traffic.now")
+		out = append(out, "",
+			"  "+m.paint(toneDim, padCol(m.rate(peak), axisW, true))+"  "+m.paint(toneDown, spark(down, peak, graphW)),
+			"  "+m.paint(toneDim, padCol("0", axisW, true))+"  "+m.paint(toneUp, spark(up, peak, graphW)),
+			"  "+m.paint(toneDim, padCol("", axisW, true)+"  "+padCol("-"+fmtSpan(trafficWindow()), graphW-present.Width(now), false)+now))
 	}
-	// The tiles: what the session has moved, and what it is.
-	tiles := [][2]string{
-		{m.cat.T("tui.traffic.tile.down"), fmtBytes(m.trafDown)},
-		{m.cat.T("tui.traffic.tile.up"), fmtBytes(m.trafUp)},
-		{m.cat.T("tui.traffic.tile.core"), present.Line(m.connMeta.Core)},
-		{m.cat.T("tui.traffic.tile.endpoint"), m.firstEndpoint()},
+	return out
+}
+
+// sessionLines is what the live session is, a labelled line apiece. The addresses
+// are given whole: they are there to be copied into another program.
+func (m Model) sessionLines(w int) []string {
+	const labelW = 12
+	var out []string
+	add := func(label, value string) {
+		if value == "" {
+			return
+		}
+		out = append(out, "  "+m.paint(toneDim, padCol(label, labelW, false))+m.paint(toneText, truncEllipsis(value, w-labelW-2)))
 	}
-	tileW := (w - 4) / len(tiles)
-	if tileW < 12 {
-		tileW = 12
+	add(m.cat.T("tui.traffic.tile.server"), present.Line(m.connMeta.Server))
+	add(m.cat.T("tui.traffic.tile.check"), m.checkLine())
+	if m.checkShown() == checkOK {
+		add(m.cat.T("tui.traffic.tile.exit"), m.exitPlace())
 	}
-	var caps, vals strings.Builder
-	caps.WriteString("  ")
-	vals.WriteString("  ")
-	for _, t := range tiles {
-		caps.WriteString(dim(padCol(strings.ToUpper(t[0]), tileW, false)))
-		vals.WriteString(title(padCol(truncEllipsis(t[1], tileW-1), tileW, false)))
+	if d, ok := m.since(m.connectedAt); ok {
+		add(m.cat.T("tui.traffic.tile.time"), m.fmtAge(d))
 	}
-	return append(out, caps.String(), vals.String())
+	if m.trafOK {
+		add(m.cat.T("tui.traffic.tile.total"), m.cat.T("tui.traffic.totals", "down", fmtBytes(m.trafDown), "up", fmtBytes(m.trafUp)))
+	}
+	add(m.cat.T("tui.traffic.tile.reach"), fitText(w-labelW-2, m.reachForms(m.connMeta.Mode)...))
+	add(m.cat.T("tui.traffic.tile.core"), strings.TrimSpace(present.Line(m.connMeta.Core)+" "+present.Line(m.connMeta.Version)))
+	if m.connMeta.Mode != 3 {
+		label := m.cat.T("tui.traffic.tile.endpoint")
+		for _, e := range m.connMeta.Endpoints {
+			add(label, present.Line(e))
+			label = ""
+		}
+		if len(m.connMeta.Endpoints) > 0 {
+			out = append(out, "")
+			for _, ln := range wrapWidth(m.cat.T("tui.traffic.use"), w-4) {
+				out = append(out, "  "+m.paint(toneDim, ln))
+			}
+		}
+	}
+	return out
+}
+
+func maxInt64(a, b int64) int64 {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+// minInt is the smaller of two ints.
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }
 
 // firstEndpoint is the session's listening address, or a dash before one is
 // known. Mode 3 has none for apps: the whole machine is captured.
 func (m Model) firstEndpoint() string {
-	if m.connMeta.Mode == 3 {
-		return m.cat.T("tui.status.captured")
-	}
-	if len(m.connMeta.Endpoints) == 0 {
+	if m.connMeta.Mode == 3 || len(m.connMeta.Endpoints) == 0 {
 		return dash
 	}
 	return present.Line(m.connMeta.Endpoints[0])

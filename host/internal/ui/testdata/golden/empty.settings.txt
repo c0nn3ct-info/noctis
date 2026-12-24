@@ -1,4 +1,4 @@
- noctis · not connect 1 Servers 2 Routes 3 Traffic 4 Log 5 Tunnels [6 Settings] 
+ noctis               1 Servers 2 Routes 3 Traffic 4 Log 5 Tunnels [6 Settings] 
 --------------------------------------------------------------------------------
                                                                                 
   No settings to show                                                           
@@ -20,5 +20,5 @@
                                                                                 
                                                                                 
 --------------------------------------------------------------------------------
- not connected · mode 0 (m to change, Enter to connect)                         
- ↵ edit  space toggle  tab field  ^s save  esc undo  ? help  q quit             
+ Not connected - Local proxy                                                    
+ tab to the settings  esc back  ? help  q quit                                  

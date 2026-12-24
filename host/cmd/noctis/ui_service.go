@@ -7,12 +7,17 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"noctis/internal/app"
+	"noctis/internal/control"
 	"noctis/internal/domain"
 	"noctis/internal/engine"
+	"noctis/internal/i18n"
+	"noctis/internal/proxyenv"
 	"noctis/internal/runtimefs"
 	"noctis/internal/ui"
 )
@@ -22,8 +27,27 @@ import (
 // so the interface can stream and stop it without knowing the engine.
 type appService struct{ *app.App }
 
-// Connect starts a mode-0 session (a listener) for the server and wraps it.
-// Modes 2 and 3 wait on the guardian, an open gate, so the interface asks for 0.
+// TUNSupported is the app's answer with the reason said to a reader of a screen.
+// The app names the component, its socket and what it found there, which is what a
+// diagnostic is read for; here the two reasons there usually are come down to what
+// is missing and the command that puts it right.
+func (s appService) TUNSupported() (bool, string) {
+	ok, reason := s.App.TUNSupported()
+	if ok || !app.ModeThreeSupported(runtime.GOOS) {
+		return ok, reason
+	}
+	switch s.ServiceStatus().State {
+	case app.ServiceAbsent:
+		return false, i18n.Default.T("tui.reach.service.absent")
+	case app.ServiceStopped:
+		return false, i18n.Default.T("tui.reach.service.stopped")
+	}
+	return false, reason
+}
+
+// Connect starts a session for the server in the asked mode and wraps it. ctx
+// covers the start: cancelling it before the core has answered abandons the
+// session, and has no effect on one that is up.
 func (s appService) Connect(ctx context.Context, ref string, mode int, routing string) (ui.Conn, error) {
 	r, err := s.App.Up(ctx, app.UpInput{Ref: ref, SystemMode: mode, Mode: domain.RoutingMode(routing)})
 	if err != nil {
@@ -33,19 +57,14 @@ func (s appService) Connect(ctx context.Context, ref string, mode int, routing s
 	return &runningConn{r: r, mode: mode, clashAddr: addr, clashSecret: secret}, nil
 }
 
-// RefreshSubscription and RefreshAll narrow the app's result-returning methods
-// to the interface's error-only shape: the TUI reloads the library to show the
-// outcome, so it needs only whether the fetch failed.
-func (s appService) TUNSupported() (bool, string) { return s.App.TUNSupported() }
-
-func (s appService) RefreshSubscription(ctx context.Context, ref string) error {
-	_, err := s.App.RefreshSubscription(ctx, ref)
-	return err
-}
-
-func (s appService) RefreshAll(ctx context.Context) error {
-	_, err := s.App.RefreshAll(ctx)
-	return err
+// RoutingMode is the stored routing mode, read afresh: choosing a profile changes
+// it, and so can another process.
+func (s appService) RoutingMode() (string, error) {
+	st, err := s.App.Store.Read()
+	if err != nil {
+		return "", err
+	}
+	return string(st.Routing.Mode), nil
 }
 
 func (s appService) SetConfig(name, value string) error {
@@ -73,18 +92,8 @@ func (s appService) SelectProfile(ref string) error {
 	return err
 }
 
-func (s appService) CreateProfile(name string) error {
-	_, err := s.App.CreateProfile(name)
-	return err
-}
-
-func (s appService) ForkProfile(ref, name string) error {
-	_, err := s.App.ForkProfile(ref, name)
-	return err
-}
-
 // RenameProfile is an edit of exactly one field, which is what the interface's
-// single-field overlay offers; the rest of EditProfile is the CLI's for now.
+// single-field overlay offers.
 func (s appService) RenameProfile(ref, name string) error {
 	_, err := s.App.EditProfile(ref, app.EditProfileInput{Name: &name})
 	return err
@@ -170,6 +179,8 @@ type runningConn struct {
 	mode        int
 	clashAddr   string
 	clashSecret string
+	mailboxDone bool // the mailbox closed; Next has only the events to wait for
+	stop        sync.Once
 }
 
 func (c *runningConn) Meta() ui.ConnMeta {
@@ -183,22 +194,64 @@ func (c *runningConn) Meta() ui.ConnMeta {
 	}
 	return ui.ConnMeta{
 		Server: c.r.Server, Core: string(c.r.Core), Version: c.r.Version,
-		ID: c.r.ID, Endpoints: eps, Mode: c.mode,
+		ID: c.r.ID, Endpoints: eps, Mode: c.mode, Shell: shellSetup(c.r), BusyPort: c.r.BusyPort,
 	}
 }
 
+// shellSetup is what `noctis env` prints for the session, in the language of the
+// shell the reader uses, or "" when the session has no address to point one at.
+func shellSetup(r *app.Running) string {
+	if r.System == 3 {
+		return ""
+	}
+	shell := defaultEnvShell(runtime.GOOS)
+	switch own := os.Getenv("SHELL"); {
+	case filepath.Base(own) == "fish":
+		shell = "fish"
+	case own != "":
+		shell = "sh" // a Unix shell on Windows sets it too
+	}
+	script, err := proxyenv.Script(shell, app.SessionEndpoints(r.Endpoints), false, runtime.GOOS)
+	if err != nil {
+		return ""
+	}
+	return script
+}
+
+// Check asks the session whether its server answers.
+func (c *runningConn) Check(ctx context.Context) app.CheckResult { return c.r.Check(ctx) }
+
+// Next is the next thing the session has to say: a line, its exit, or a stop
+// another process asked for through the mailbox (§3.4), which only the owner can
+// act on.
 func (c *runningConn) Next() (ui.ConnEvent, bool) {
-	ev, ok := <-c.r.Events
-	if !ok {
-		return ui.ConnEvent{}, false
+	select {
+	case ev, ok := <-c.r.Events:
+		if !ok {
+			return ui.ConnEvent{}, false
+		}
+		switch ev.Kind {
+		case engine.EventLog:
+			return ui.ConnEvent{Log: ev.Line}, true
+		case engine.EventExit:
+			return ui.ConnEvent{Exit: true, Err: errString(ev.Err), Wanted: ev.Wanted}, true
+		}
+		return ui.ConnEvent{}, true // nothing to show: keep reading
+	case _, ok := <-c.stopRequests():
+		if !ok {
+			c.mailboxDone = true
+			return ui.ConnEvent{}, true
+		}
+		return ui.ConnEvent{StopAsked: true}, true
 	}
-	switch ev.Kind {
-	case engine.EventLog:
-		return ui.ConnEvent{Log: ev.Line}, true
-	case engine.EventExit:
-		return ui.ConnEvent{Exit: true, Err: errString(ev.Err)}, true
+}
+
+// stopRequests is the mailbox, or a channel that never answers once it has closed.
+func (c *runningConn) stopRequests() <-chan control.Request {
+	if c.mailboxDone {
+		return nil
 	}
-	return ui.ConnEvent{}, true // a non-log, non-exit event: nothing to show, keep reading
+	return c.r.StopRequests
 }
 
 // Stats reads the core's cumulative bytes from its clash stats controller. A
@@ -233,4 +286,7 @@ func (c *runningConn) Stats() (up, down int64, ok bool) {
 	return body.UploadTotal, body.DownloadTotal, true
 }
 
-func (c *runningConn) Stop() { c.r.Stop(context.Background()) }
+// Stop ends the session and returns once the machine is back as it was. Leaving
+// while a session is already going down asks twice; the second caller waits for
+// the first.
+func (c *runningConn) Stop() { c.stop.Do(func() { c.r.Stop(context.Background()) }) }

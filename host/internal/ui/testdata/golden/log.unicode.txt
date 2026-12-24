@@ -1,9 +1,9 @@
- noctis · not connect 1 Servers 2 Routes 3 Traffic [4 Log] 5 Tunnels 6 Settings 
+ noctis               1 Servers 2 Routes 3 Traffic [4 Log] 5 Tunnels 6 Settings 
 ────────────────────────────────────────────────────────────────────────────────
   following · level all · 0/0 lines                                             
                                                                                 
-  No session. Press Enter on a server to connect; its log appears here.         
-                                                                                
+  Nothing is connected. The log of the next connection appears here: press 1    
+  for the servers, then Enter on one.                                           
                                                                                 
                                                                                 
                                                                                 
@@ -20,5 +20,5 @@
                                                                                 
                                                                                 
 ────────────────────────────────────────────────────────────────────────────────
- not connected · mode 0 (m to change, Enter to connect)                         
- f follow  l level  s export  ? help  q quit                                    
+ Not connected · Local proxy                                                    
+ f hold  l level  esc back  ? help  q quit                                      

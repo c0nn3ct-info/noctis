@@ -1,6 +1,6 @@
- Confirm                                                                        
+ Please confirm                                                                 
                                                                                 
- Remove server «de-fra-2»? u puts it back.                                      
+ Remove server "de-fra-2"? u puts it back.                                      
                                                                                 
                                                                                 
                                                                                 

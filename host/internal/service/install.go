@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"noctis/internal/runtimefs"
 )
 
 var (
@@ -213,8 +215,10 @@ func Install(sys System, lay Layout, in InstallInput) (InstallResult, error) {
 			_, _ = removeDefinition(sys, lay, plat)
 		}
 		// The old service is started again only if this install stopped it;
-		// one that never stopped is still running and is left alone.
-		if bootedOut {
+		// one that never stopped is still running and is left alone. With no
+		// definition from before there was no old service: systemd calls a unit
+		// loaded as soon as its file is there, so a first install "stops" its own.
+		if bootedOut && oldErr == nil {
 			if err := start(sys, lay, plat, Live{Ready: func(string, time.Duration) error { return nil }}, ""); err != nil {
 				errs = append(errs, fmt.Errorf("the previous service did not start again: %w", err))
 			}
@@ -259,13 +263,10 @@ func Install(sys System, lay Layout, in InstallInput) (InstallResult, error) {
 	}
 	r := Receipt{Version: in.Version, Build: build, Dir: dir, BrokerSHA256: brokerSum, CoreSHA256: coreSum,
 		CoreVersion: in.CoreVersion, UID: acct.UID, GID: gid, GroupCreated: created, Owners: owners, Installed: time.Now().UTC()}
-	if err := r.Save(lay.Receipt); err != nil {
-		return InstallResult{}, err
-	}
-	if !lay.SkipOwnerCheck {
-		if err := ownByAdmin(lay.Receipt); err != nil {
-			return InstallResult{}, err
-		}
+	// A service nothing records is one no update and no uninstall knows about, so
+	// an install that cannot write its receipt is undone like any other failure.
+	if err := saveReceipt(lay, r); err != nil {
+		return rollback(fmt.Errorf("writing the install receipt: %w", err))
 	}
 	res := InstallResult{Receipt: r, MovedAside: moved}
 	res.UnblockErr = placeUnblock(lay, dir)
@@ -274,6 +275,23 @@ func Install(sys System, lay Layout, in InstallInput) (InstallResult, error) {
 	// The Busy check above has proved no session is live to cut.
 	res.Networkd = EnsureNetworkd(sys, lay, true)
 	return res, nil
+}
+
+// saveReceipt writes r beside the receipt, gives it to root and only then puts it
+// in place, so whatever fails, the receipt of the previous install is untouched.
+func saveReceipt(lay Layout, r Receipt) error {
+	next := lay.Receipt + ".new"
+	err := r.Save(next)
+	if err == nil && !lay.SkipOwnerCheck {
+		err = ownByAdmin(next)
+	}
+	if err == nil {
+		err = runtimefs.ReplaceFile(next, lay.Receipt)
+	}
+	if err != nil {
+		_ = os.Remove(next)
+	}
+	return err
 }
 
 // revive makes sure an installed service that needs no change is running: one
@@ -569,7 +587,9 @@ func placeVersion(lay Layout, dir, broker, core, brokerSum, coreSum string) (mad
 	if err := os.Chmod(stage, 0o755); err != nil {
 		return false, err
 	}
-	if err := os.Rename(stage, dir); err != nil {
+	// Windows: an antivirus may still be reading the copies, and a directory
+	// with an open file in it does not move; ReplaceFile waits for that.
+	if err := runtimefs.ReplaceFile(stage, dir); err != nil {
 		return false, err
 	}
 	return true, nil

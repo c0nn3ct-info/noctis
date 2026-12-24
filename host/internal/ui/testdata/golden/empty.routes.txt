@@ -1,15 +1,15 @@
- noctis · not connect 1 Servers [2 Routes] 3 Traffic 4 Log 5 Tunnels 6 Settings 
+ noctis               1 Servers [2 Routes] 3 Traffic 4 Log 5 Tunnels 6 Settings 
 --------------------------------------------------------------------------------
+ Through the server   *G everything    R by profile    D nothing                
+ All traffic that reaches noctis goes through the server.                       
+                                                                                
                                                                                 
   No routing profiles yet                                                       
                                                                                 
-  Create one with `noctis profiles create <name>`, or import one from a         
-  subscription.                                                                 
-                                                                                
-                                                                                
-                                                                                
-                                                                                
-                                                                                
+  A profile is a list of rules: which sites go through the server, which go     
+  direct, which are blocked.                                                    
+  Press a to create one, or i to import one from a file. A subscription can     
+  bring its own.                                                                
                                                                                 
                                                                                 
                                                                                 
@@ -20,5 +20,5 @@
                                                                                 
                                                                                 
 --------------------------------------------------------------------------------
- not connected · mode 0 (m to change, Enter to connect) · routing: rules        
- ↵ use  a new  e rename  f fork  d remove  o details  ? help  q quit  G global  
+ Not connected - Local proxy                                                    
+ a new  i import  esc back  ? help  q quit                                      

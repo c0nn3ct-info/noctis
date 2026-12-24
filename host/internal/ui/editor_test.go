@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -92,51 +93,47 @@ func TestEditorOpensOnTheWholeServer(t *testing.T) {
 func TestEditorEditsAndApplies(t *testing.T) {
 	svc := &fakeService{}
 	m := openEditor(t, svc)
-	// Enter opens the focused row for typing; the row takes every key then.
-	m, _ = m.Update(keyPress("enter"))
-	if !m.(Model).editActive {
-		t.Fatal("enter did not open the row")
-	}
+	// The row under the cursor is typed into as it is; no key is a command there.
 	m, _ = m.Update(keyPress("q"))
 	if m.(Model).quitting {
 		t.Fatal("q quit from inside the editor")
 	}
-	m, _ = m.Update(keyPress("enter"))
 	if m.(Model).editFields[0].value.value != "oneq" {
 		t.Errorf("name: %q", m.(Model).editFields[0].value.value)
 	}
-	// A read-only row cannot be opened.
-	m, _ = m.Update(keyPress("j")) // protocol
-	m, _ = m.Update(keyPress("enter"))
-	if m.(Model).editActive {
-		t.Error("a read-only row opened for typing")
-	}
-	// Down wraps, up wraps back.
-	before := m.(Model).editCursor
+	// The cursor goes over the rows that can be changed and past the ones that
+	// cannot, and comes round.
+	seen := map[string]bool{}
 	for i := 0; i < len(m.(Model).editFields); i++ {
-		m, _ = m.Update(keyPress("j"))
+		m, _ = m.Update(keyPress("down"))
+		f, ok := m.(Model).editRow()
+		if !ok {
+			t.Fatalf("the cursor stands on %q, which takes no typing", f.labelKey)
+		}
+		seen[f.labelKey] = true
 	}
-	if m.(Model).editCursor != before {
-		t.Errorf("the cursor did not wrap: %d, want %d", m.(Model).editCursor, before)
+	for _, want := range []string{"tui.edit.name", "tui.edit.address", "tui.edit.port", "tui.edit.uuid"} {
+		if !seen[want] {
+			t.Errorf("down never reached %s: %v", want, seen)
+		}
 	}
-	m, _ = m.Update(keyPress("k"))
-	if m.(Model).editCursor == before {
-		t.Error("up did not move")
+	at := m.(Model).editCursor
+	m, _ = m.Update(keyPress("up"))
+	m, _ = m.Update(keyPress("tab"))
+	if m.(Model).editCursor != at {
+		t.Errorf("up and Tab do not cancel out: %d, want %d", m.(Model).editCursor, at)
 	}
-	// ^s applies, sending only the editable fields.
-	m2, cmd := m.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	// Enter applies, sending what was changed and nothing else.
+	m2, cmd := m.Update(keyPress("enter"))
 	if cmd == nil {
-		t.Fatal("^s applied nothing")
+		t.Fatal("Enter applied nothing")
 	}
 	msg := runCmd(cmd)
 	if svc.edited.Name == nil || *svc.edited.Name != "oneq" {
 		t.Errorf("applied name %v", derefStr(svc.edited.Name))
 	}
-	if svc.edited.Port == nil || *svc.edited.Port != 443 {
-		t.Errorf("applied port %v", svc.edited.Port)
-	}
-	if svc.edited.Password != nil {
-		t.Error("a protocol with no password was sent one")
+	if svc.edited.Port != nil || svc.edited.Host != nil || svc.edited.UUID != nil || svc.edited.Password != nil {
+		t.Errorf("rows nobody touched were sent: %+v", svc.edited)
 	}
 	done, _ := m2.Update(msg)
 	if done.(Model).editing {
@@ -150,12 +147,24 @@ func TestEditorEditsAndApplies(t *testing.T) {
 	if esc.(Model).editing {
 		t.Error("esc left the editor open")
 	}
+	if !strings.Contains(esc.(Model).flash, "Nothing was saved") {
+		t.Errorf("a draft was dropped in silence: %q", esc.(Model).flash)
+	}
+	// A form nothing was changed in writes nothing, whichever way it is left.
+	same := openEditor(t, svc)
+	closed, cmd := same.Update(keyPress("enter"))
+	if closed.(Model).editing || cmd != nil || !strings.Contains(closed.(Model).flash, "nothing was changed") {
+		t.Errorf("Enter on an untouched form: editing=%v flash=%q", closed.(Model).editing, closed.(Model).flash)
+	}
+	if left, _ := same.Update(keyPress("esc")); left.(Model).flash != "" {
+		t.Errorf("Esc on an untouched form said %q", left.(Model).flash)
+	}
 }
 
 // A refusal stays at the form with the reason, and the draft is still there.
 func TestEditorRefusalKeepsTheForm(t *testing.T) {
 	svc := &fakeService{editErr: errors.New("a port is 1 to 65535")}
-	m := openEditor(t, svc)
+	m := typeKeys(openEditor(t, svc), "x")
 	m, cmd := m.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	m, _ = m.Update(runCmd(cmd))
 	mm := m.(Model)
@@ -176,10 +185,8 @@ func TestEditorRefusalKeepsTheForm(t *testing.T) {
 		}
 	}
 	pm := tea.Model(port)
-	pm, _ = pm.Update(keyPress("enter"))
 	pm, _ = pm.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 	pm = typeKeys(pm, "abc")
-	pm, _ = pm.Update(keyPress("enter"))
 	in := pm.(Model).editInput()
 	if in.Port == nil || *in.Port != -1 {
 		t.Errorf("a non-numeric port was not handed to the store to refuse: %v", in.Port)
@@ -268,8 +275,13 @@ func TestEditorGuardsAndUserField(t *testing.T) {
 	if !haveUser {
 		t.Error("socks was given no user field")
 	}
-	// Applying sends both credentials, because both exist.
-	m, cmd := m.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	// Both credentials can be changed, because both exist.
+	for range 4 {
+		m = typeKeys(m, "1")
+		m, _ = m.Update(keyPress("down"))
+	}
+	m = typeKeys(m, "1") // name, address, port, password and user, in some order
+	_, cmd := m.Update(keyPress("enter"))
 	runCmd(cmd)
 	if svc.edited.User == nil || svc.edited.Password == nil {
 		t.Errorf("credentials sent: user=%v password=%v", svc.edited.User, svc.edited.Password)
@@ -293,8 +305,11 @@ func TestEditorGuardsAndUserField(t *testing.T) {
 	// An empty form does not divide by its own length.
 	empty := noSvc
 	empty.editFields = nil
-	if got := empty.prevEditable(1); got != 0 {
+	if got := empty.nextEditable(1); got != 0 {
 		t.Errorf("empty form cursor = %d", got)
+	}
+	if _, ok := empty.editRow(); ok {
+		t.Error("an empty form has a row to type into")
 	}
 	// A narrow frame still lays the form out.
 	narrow := noSvc
@@ -336,23 +351,28 @@ func TestSubscriptionEditorEditsAndApplies(t *testing.T) {
 			t.Errorf("no %s field: %v", want, labels)
 		}
 	}
-	// Rename: open the first row, type, close it.
-	m3, _ := m2.Update(keyPress("enter"))
+	// Rename, and have it fetched twice a week.
+	m3 := m2
 	for _, k := range []string{"backspace", "backspace", "backspace", "backspace", "backspace", "Z"} {
 		m3, _ = m3.Update(keyPress(k))
 	}
-	m3, _ = m3.Update(keyPress("enter"))
-	// ^s applies to EditSubscription, not EditServer.
-	m4, cmd := m3.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	for _, k := range []string{"up", "backspace", "backspace", "3", "d"} {
+		m3, _ = m3.Update(keyPress(k))
+	}
+	// Enter applies to EditSubscription, not EditServer.
+	m4, cmd := m3.Update(keyPress("enter"))
 	if cmd == nil {
-		t.Fatal("^s applied nothing")
+		t.Fatal("Enter applied nothing")
 	}
 	msg := runCmd(cmd)
 	if svc.subEdited.Name == nil || *svc.subEdited.Name != "Z" {
 		t.Errorf("applied name %v", derefStr(svc.subEdited.Name))
 	}
-	if svc.subEdited.Interval == nil || *svc.subEdited.Interval != 24*3600*1e9 {
+	if svc.subEdited.Interval == nil || *svc.subEdited.Interval != 72*time.Hour {
 		t.Errorf("interval not carried: %v", svc.subEdited.Interval)
+	}
+	if svc.subEdited.URL != nil {
+		t.Error("an address nobody touched was sent")
 	}
 	done, reload := m4.Update(msg)
 	if done.(Model).editing {
@@ -389,19 +409,24 @@ func TestSubscriptionEditorIntervalAndErrors(t *testing.T) {
 	if r.editFields[2].value.value != "off" {
 		t.Errorf("zero interval opened as %q, want off", r.editFields[2].value.value)
 	}
-	// Type garbage into the interval: an unparseable value is left alone.
+	// A value that is no time is refused on the form, and nothing is sent: it used
+	// to be dropped in silence, and the form closed as if it had been taken.
 	m3 := m2
-	m3, _ = m3.Update(keyPress("j")) // url
-	m3, _ = m3.Update(keyPress("j")) // interval
-	m3, _ = m3.Update(keyPress("enter"))
-	for _, k := range []string{"backspace", "backspace", "backspace", "x", "y", "z"} {
+	for _, k := range []string{"down", "down", "backspace", "backspace", "backspace", "2", "4"} {
 		m3, _ = m3.Update(keyPress(k))
 	}
-	m3, _ = m3.Update(keyPress("enter"))
-	_, cmd = m3.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
-	_ = runCmd(cmd)
-	if svc.subEdited.Interval != nil {
-		t.Errorf("an unparseable interval was sent: %v", svc.subEdited.Interval)
+	m3, cmd = m3.Update(keyPress("enter"))
+	if r = m3.(Model); cmd != nil || !r.editing || !strings.Contains(r.render(), "24") || !strings.Contains(r.editErr, "is not a time between fetches") {
+		t.Errorf("24 with no unit: editing=%v error=%q", r.editing, r.editErr)
+	}
+	m3, _ = m3.Update(keyPress("h"))
+	if r = m3.(Model); r.editErr != "" {
+		t.Error("the refusal outlives the value it was about")
+	}
+	_, cmd = m3.Update(keyPress("enter"))
+	runCmd(cmd)
+	if svc.subEdited.Interval == nil || *svc.subEdited.Interval != 24*time.Hour {
+		t.Errorf("interval %v", svc.subEdited.Interval)
 	}
 
 	// The detail read failing flashes rather than opening a blank form.
@@ -419,7 +444,7 @@ func TestSubscriptionEditorIntervalAndErrors(t *testing.T) {
 	rej.pane = paneSubs
 	rm, cmd := rej.Update(keyPress("e"))
 	rm2, _ := rm.Update(runCmd(cmd))
-	rm3, cmd := rm2.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	rm3, cmd := typeKeys(rm2, "x").Update(keyPress("enter"))
 	rm4, _ := rm3.Update(runCmd(cmd))
 	if !rm4.(Model).editing || rm4.(Model).editErr == "" {
 		t.Error("a refused subscription apply did not keep the form open with a reason")
@@ -435,15 +460,76 @@ func TestSubEditorRenderAndGuards(t *testing.T) {
 	mm, cmd := m.Update(keyPress("e"))
 	m2, _ := mm.Update(runCmd(cmd))
 	out := m2.(Model).render()
-	if !strings.Contains(out, "Edit subscription") || !strings.Contains(out, "interval") {
+	if !strings.Contains(out, "Edit subscription") || !strings.Contains(out, "fetch every  1h") {
 		t.Errorf("subscription editor did not render its form:\n%s", out)
 	}
 	// Without a service the commands do nothing rather than panic.
 	bare := Model{editID: "s1"}
-	if bare.subDetailCmd("s1") != nil || bare.applySubEditCmd() != nil {
+	if bare.subDetailCmd("s1") != nil || bare.applySubEditCmd(app.EditSubscriptionInput{}) != nil {
 		t.Error("a subscription command ran without a service")
 	}
 	if (Model{}).subDetailCmd("") != nil {
 		t.Error("subDetailCmd ran with no ref")
+	}
+}
+
+func TestIntervals(t *testing.T) {
+	for in, want := range map[string]time.Duration{
+		"off": 0, "": 0, " Never ": 0, "0": 0, "12h": 12 * time.Hour, "1d": 24 * time.Hour, "7 days": 168 * time.Hour,
+		"30 min": 30 * time.Minute, "1h30m": 90 * time.Minute, "1 hour": time.Hour,
+	} {
+		if got, ok := parseInterval(in); !ok || got != want {
+			t.Errorf("%q = %v (%v), want %v", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"24", "soon", "-1h", "5 fortnights", "99999999999d", "d"} {
+		if got, ok := parseInterval(in); ok {
+			t.Errorf("%q was read as %v", in, got)
+		}
+	}
+	// What the form shows reads back as it was.
+	for want, d := range map[string]time.Duration{"off": 0, "1d": 24 * time.Hour, "36h": 36 * time.Hour, "90m": 90 * time.Minute, "1m30s": 90 * time.Second} {
+		got := formatInterval(d)
+		if back, ok := parseInterval(got); got != want || !ok || back != d {
+			t.Errorf("%v shows as %q and reads back as %v", d, got, back)
+		}
+	}
+}
+
+// The line about the row under the cursor does not change the form's height.
+func TestSubEditorHints(t *testing.T) {
+	m := groupedModel().buildSubEditor(app.SubscriptionSummary{ID: "s1", Name: "h.example", ProfileTitle: "Alpha", URL: "https://h.example/s", IntervalMs: 3_600_000})
+	if m.editFields[0].value.value != "Alpha" {
+		t.Errorf("the name opens as %q, not as the list has it", m.editFields[0].value.value)
+	}
+	tall := len(m.editorLines(60))
+	for i, want := range []string{"The provider does not see it", "Whoever has this address", "12h, 1d, or off"} {
+		m.editCursor = i
+		lines := m.editorLines(60)
+		if len(lines) != tall || !strings.Contains(strings.Join(lines, " "), want) {
+			t.Errorf("row %d: %d lines of %d, want %q in %q", i, len(lines), tall, want, lines)
+		}
+	}
+}
+
+// A new address is fetched from at once: the list under it is still the old one's.
+func TestSubscriptionMovedIsFetched(t *testing.T) {
+	svc := &fakeService{refreshRes: &app.RefreshResult{Added: 2}}
+	m := groupedModel().WithService(svc).buildSubEditor(app.SubscriptionSummary{ID: "s1", Name: "Alpha", URL: "https://a.example/s"})
+	m.editCursor = 1
+	next, cmd := typeKeys(m, "2").Update(keyPress("enter"))
+	applied := runCmd(cmd)
+	if svc.subEdited.URL == nil || *svc.subEdited.URL != "https://a.example/s2" || svc.subEdited.Name != nil {
+		t.Fatalf("sent %+v", svc.subEdited)
+	}
+	got, cmd := next.Update(applied)
+	if g := got.(Model); g.refreshing == "" || cmd == nil || !strings.Contains(g.flash, "Fetching it from the new address") {
+		t.Errorf("refreshing=%q flash=%q", g.refreshing, g.flash)
+	}
+	busy := next.(Model)
+	busy.refreshing = "Beta"
+	got, _ = busy.Update(applied)
+	if g := got.(Model); g.refreshing != "Beta" || !strings.Contains(g.flash, "r fetches this one") {
+		t.Errorf("a second fetch beside the first: %q, %q", g.refreshing, g.flash)
 	}
 }

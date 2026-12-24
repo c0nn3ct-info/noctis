@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -167,7 +168,8 @@ var createDirectory = func(path string, sa *windows.SecurityAttributes) error {
 	return windows.CreateDirectory(p, sa)
 }
 
-// ReplaceFile waits for the same-volume rename to reach disk on Windows.
+// ReplaceFile waits for the same-volume rename to reach disk on Windows. A
+// target somebody has open for a moment is waited for; see whileHeld.
 func ReplaceFile(from, to string) error {
 	src, err := windows.UTF16PtrFromString(from)
 	if err != nil {
@@ -177,10 +179,63 @@ func ReplaceFile(from, to string) error {
 	if err != nil {
 		return err
 	}
-	if err := windows.MoveFileEx(src, dst, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH); err != nil {
-		return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
+	return whileHeld(func() error {
+		if err := windows.MoveFileEx(src, dst, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH); err != nil {
+			return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
+		}
+		return nil
+	})
+}
+
+// RemoveFile is os.Remove that waits for a file somebody has open for a
+// moment; see whileHeld.
+func RemoveFile(path string) error {
+	return whileHeld(func() error { return os.Remove(path) })
+}
+
+// RemoveTree is os.RemoveAll with the same patience.
+func RemoveTree(path string) error {
+	return whileHeld(func() error { return os.RemoveAll(path) })
+}
+
+// heldFor bounds the wait for a file another program holds, heldPoll is how
+// often it is tried again. Vars so a test can lower them.
+var (
+	heldFor  = time.Second
+	heldPoll = 5 * time.Millisecond
+)
+
+// whileHeld runs a replace or a removal again while it fails because somebody
+// has the file open. Windows refuses both unless every open handle allows
+// deletion: openShared's do, those of an antivirus, an indexer or an older
+// noctis need not. Such a handle lives for milliseconds. A refusal that lasts
+// is returned as it is: ERROR_ACCESS_DENIED is also what a file one has no
+// right to says.
+func whileHeld(op func() error) error {
+	for until := time.Now().Add(heldFor); ; time.Sleep(heldPoll) {
+		err := op()
+		if err == nil || !errors.Is(err, windows.ERROR_SHARING_VIOLATION) && !errors.Is(err, windows.ERROR_ACCESS_DENIED) || time.Now().After(until) {
+			return err
+		}
 	}
-	return nil
+}
+
+// openShared opens a file for reading without standing in the way of the
+// process that owns it. os.Open does not allow deletion on Windows, so for as
+// long as a reader holds the file its owner could neither replace nor remove
+// it.
+func openShared(path string) (*os.File, error) {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	h, err := windows.CreateFile(p, windows.GENERIC_READ,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING,
+		windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	return os.NewFile(uintptr(h), path), nil
 }
 
 // createTempFile creates a temp file as os.CreateTemp does. A private one (a

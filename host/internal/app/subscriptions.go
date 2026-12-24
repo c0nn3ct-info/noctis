@@ -228,7 +228,7 @@ func (a *App) AddSubscription(ctx context.Context, in AddSubscriptionInput) (*Re
 	if err != nil {
 		return nil, err
 	}
-	fetched, err := a.Subs.Fetch(ctx, rawURL, subs.Headers{HWID: hwid})
+	fetched, err := a.fetchSubscription(ctx, rawURL, hwid)
 	if err != nil {
 		return nil, err
 	}
@@ -342,7 +342,7 @@ func (a *App) refresh(ctx context.Context, id, rawURL string) (*RefreshResult, e
 	if err != nil {
 		return nil, err
 	}
-	fetched, fetchErr := a.Subs.Fetch(ctx, rawURL, subs.Headers{HWID: hwid})
+	fetched, fetchErr := a.fetchSubscription(ctx, rawURL, hwid)
 	var result *RefreshResult
 	final, err := a.Store.Update(0, func(st *store.State) error {
 		sub := st.SubscriptionByID(id)
@@ -396,6 +396,8 @@ func errorCode(err error) string {
 		return fmt.Sprintf("http_%d", he.Status)
 	case errors.As(err, &nse):
 		return nse.Code
+	case errors.Is(err, ErrNoFetchRoute):
+		return "not_connected"
 	case errors.Is(err, subs.ErrScheme):
 		return "bad_url"
 	case errors.Is(err, subs.ErrTooLarge):

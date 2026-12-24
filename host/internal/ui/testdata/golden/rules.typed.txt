@@ -1,0 +1,24 @@
+ Add to the rules                                                               
+                                                                                
+ site: https://www.example.com/a/page?x=1                                       
+                                                                                
+ example.com and every name under it                                            
+                                                                                
+                                                                                
+   through the server   * directly     blocked                                  
+ Tab changes where it goes                                                      
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+ [Cancel  esc]   [Add  Enter]                                                   

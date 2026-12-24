@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -138,7 +139,9 @@ func TestDelayViaMihomoNeverReady(t *testing.T) {
 func TestDelayViaMihomoProxyNeverLoaded(t *testing.T) {
 	withFakeMihomo(t)
 	prev := delayReadyTimeout
-	delayReadyTimeout = 300 * time.Millisecond
+	// Long enough for the fake's API to come up on a busy machine: the test is
+	// about what follows that.
+	delayReadyTimeout = 2 * time.Second
 	t.Cleanup(func() { delayReadyTimeout = prev })
 	sup := newSupervisor(nil)
 	sup.setBindPref("none")
@@ -220,5 +223,49 @@ func TestHelloAdvertisesDelayMihomo(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("features = %#v", feats)
+	}
+}
+
+// A tester that dies while loading its proxy says so, with its own last line,
+// instead of waiting out the ready timeout.
+func TestDelayViaMihomoExitsWhileLoading(t *testing.T) {
+	withFakeMihomo(t)
+	sup := newSupervisor(nil)
+	sup.setBindPref("none")
+	_, err := sup.delay(mihomoDelayArgs("dieinload"))
+	if err == nil || err.Error() != "delay: mihomo exited: load proxy: tester refused" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// A delay request that is cut off is the tester's failure, reported as such.
+func TestDelayViaMihomoRequestCutOff(t *testing.T) {
+	withFakeMihomo(t)
+	sup := newSupervisor(nil)
+	sup.setBindPref("none")
+	args := mihomoDelayArgs("hangup")
+	args.TimeoutMs = 1000
+	if _, err := sup.delay(args); err == nil || !strings.HasPrefix(err.Error(), "delay: ") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// With no URL named the standard connectivity check is asked for.
+func TestDelayViaMihomoDefaultURL(t *testing.T) {
+	withFakeMihomo(t)
+	copied := filepath.Join(t.TempDir(), "query")
+	t.Setenv("NOCTIS_FAKE_QUERY_COPY", copied)
+	sup := newSupervisor(nil)
+	sup.setBindPref("none")
+	if r, err := sup.delay(mihomoDelayArgs("")); err != nil || r.MS != 42 {
+		t.Fatalf("delay: %+v %v", r, err)
+	}
+	q, err := os.ReadFile(copied)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vals, err := url.ParseQuery(string(q))
+	if err != nil || vals.Get("url") != delayDefaultURL {
+		t.Fatalf("query %q: %v", q, err)
 	}
 }

@@ -22,6 +22,11 @@ const (
 // NewGatewayPin is the scoped-route pin over route(8).
 func NewGatewayPin() (PinFunc, UnpinFunc) { return GatewayPin(execRunner(routePath)) }
 
+// NewGatewayRoute reads and restores the system's route to the gateway over route(8).
+func NewGatewayRoute() (FindGatewayRouteFunc, RestoreGatewayRouteFunc) {
+	return SystemGatewayRoute(execRunner(routePath))
+}
+
 // NewResolverReader reads the system's resolvers with `scutil --dns`.
 func NewResolverReader() func() ([]netip.Addr, error) {
 	return ResolverReader(execRunner(scutilPath))

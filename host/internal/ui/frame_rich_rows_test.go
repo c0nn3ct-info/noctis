@@ -46,11 +46,13 @@ func TestRichServersStatesColoured(t *testing.T) {
 	if !strings.Contains(out, openSGR(m.rs.green)) {
 		t.Error("no green cell for ACTIVE")
 	}
-	if !strings.Contains(out, openSGR(m.rs.red)) {
-		t.Error("no red cell for UNSUPP")
+	// A server no installed core can run is a caution, and red is kept for what
+	// has failed: there is nothing of the sort on this screen.
+	if strings.Contains(out, openSGR(m.rs.red)) {
+		t.Error("a screen with no failure on it uses red")
 	}
 	if !strings.Contains(out, openSGR(m.rs.yellow)) {
-		t.Error("no yellow cell for WAIT")
+		t.Error("no yellow cell for a server that is connecting or cannot run")
 	}
 }
 
@@ -62,13 +64,14 @@ func TestRichLatencyColours(t *testing.T) {
 	})
 	m.latency = map[string]app.PingResult{"ok": {ID: "ok", OK: true, LatencyMs: 12}, "bad": {ID: "bad", Error: "timeout"}}
 	m.pinging = map[string]bool{"pend": true}
-	m.cursor = 1 // cursor on "bad", so the ok (green) and pending (yellow) rows show
+	// A good figure takes no colour of its own: in a list where most servers
+	// answer, green on every row says nothing. The one that failed is coloured.
 	out := m.render()
-	if !strings.Contains(out, openSGR(m.rs.green)) {
-		t.Error("no green latency cell")
+	if strings.Contains(out, openSGR(m.rs.green)) {
+		t.Error("a good latency is coloured")
 	}
-	if !strings.Contains(out, openSGR(m.rs.yellow)) {
-		t.Error("no yellow (pending) latency cell")
+	if !strings.Contains(out, openSGR(m.rs.yellow)) && !strings.Contains(out, openSGR(m.rs.red)) {
+		t.Error("a server that did not answer looks like the ones that did")
 	}
 }
 
@@ -115,7 +118,7 @@ func TestRichTunnels(t *testing.T) {
 	m.cursor = 2 // off both rows
 	m.clampCursor()
 	out := stripped(m)
-	if !strings.Contains(out, "aliveone") || !strings.Contains(out, "stale") {
+	if !strings.Contains(out, "aliveone") || !strings.Contains(out, "not running") {
 		t.Errorf("tunnels rich rows missing state:\n%s", out)
 	}
 	// Empty tunnels.
@@ -133,7 +136,7 @@ func TestRichTrafficModes(t *testing.T) {
 		return m
 	}
 	// none
-	if !strings.Contains(stripped(base()), "No session") {
+	if !strings.Contains(stripped(base()), "Nothing is connected") {
 		t.Error("traffic none")
 	}
 	// waiting (sing-box, no sample)
@@ -147,7 +150,7 @@ func TestRichTrafficModes(t *testing.T) {
 	x := base()
 	x.conn = newFakeConn("x")
 	x.connMeta = ConnMeta{Core: "xray"}
-	if !strings.Contains(stripped(x), "reports no traffic") {
+	if !strings.Contains(stripped(x), "does not report traffic") {
 		t.Error("traffic xray")
 	}
 	// connected with sample

@@ -1,0 +1,24 @@
+ noctis               [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
+--------------------------------------------------------------------------------
+ * Connecting to nl-ams-1 - 4s                                    [Cancel  esc] 
+   Starting the core and waiting for it to answer                               
+   Local proxy: only apps set to its address, by the rules of "default"         
+--------------------------------------------------------------------------------
+  SUBSCRIPTIONS  |  2 servers                                                   
+  acme       (2) |    NAME      LATENCY  STATE        PROTOCOL   TRANSPORT      
+  Manual     (2) | >* nl-ams-1        -  connecting   vless      -              
+                 |    jp-tyo-3        -  unsupported  trojan     -              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+                 |                                                              
+--------------------------------------------------------------------------------
+ esc cancel  ? help  q quit                                                 1/2 

@@ -29,7 +29,7 @@ func TestRemoveAsksThenRemoves(t *testing.T) {
 		t.Error("d issued a command before confirmation")
 	}
 	out := m.(Model).render()
-	if !strings.Contains(out, "Confirm") || !strings.Contains(out, "two") {
+	if !strings.Contains(out, "Please confirm") || !strings.Contains(out, "two") {
 		t.Errorf("confirm overlay missing:\n%s", out)
 	}
 	// Confirm with y.

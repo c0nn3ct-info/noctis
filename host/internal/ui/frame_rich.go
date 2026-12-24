@@ -53,174 +53,61 @@ func (m Model) emojiReserve() int {
 // reserve.
 func (m Model) rw() int { return m.width - m.emojiReserve() }
 
-// richFrame is the header, tab strip, body panel and keybar, each pinned to its
-// row so the panel fills the space between.
+// richFrame is the header, the tab strip, a rule, the work area, the rule that
+// carries messages, and the keybar, each pinned to its row. The work area has a
+// one-column margin on each side and NO vertical side borders: a right border
+// cannot stay aligned when the terminal draws flags and emoji wider than the width
+// it reports (the padding before the border is pushed with the glyphs), so it
+// zig-zags row to row. Rules span the whole width and never carry a server's
+// name, so they stay straight; the emoji reserve keeps a wide-drawn name from
+// spilling past the frame.
 func (m Model) richFrame() string {
-	var b strings.Builder
-	b.WriteString(m.richHeader())
-	b.WriteByte('\n')
-	b.WriteString(m.richTabs())
-	b.WriteByte('\n')
-	b.WriteString(m.richPanel())
-	b.WriteByte('\n')
-	b.WriteString(m.richKeybar())
-	if m.flash != "" {
-		// The flash takes its own row under the keybar rather than replacing it:
-		// the hints are how the reader acts next.
-		style := m.rs.green
-		if m.flashErr {
-			style = m.rs.red
-		}
-		b.WriteByte('\n')
-		b.WriteString(m.padRich(" " + style.Render(m.flash)))
+	out := make([]string, 0, m.height)
+	out = append(out, m.richHeader(), m.richTabs(),
+		m.rs.divider.Render(strings.Repeat("─", m.rw())))
+	for _, ln := range m.body(m.bodyWidth(), m.height-m.chromeRows()) {
+		out = append(out, " "+ln+" ")
 	}
-	return b.String()
+	return strings.Join(append(out, m.messageRule(), m.richKeybar()), "\n")
 }
 
-// richHeader is the context zone: the brand and connection on the left, the live
-// download/upload speeds on the right when a session runs.
+// richHeader is the context zone: the brand on the left, and the connection
+// beside it where the card is not on the screen to say it; the speeds on the
+// right while there are any to show.
 func (m Model) richHeader() string {
 	rs := m.rs
-	left := rs.brand.Render("noctis") + rs.faint.Render(" │ ") + m.richStatus()
-	// The speed pair is always drawn, at rest as well: a fixed pair of numbers
-	// on the right is a reading the eye can return to, where an empty half is
-	// only ambiguous — nothing running, or nothing measured?
-	right := rs.cyan.Render("▼ "+fmtRate(m.trafDownSpeed)) + " " +
-		rs.magenta.Render("▲ "+fmtRate(m.trafUpSpeed))
+	right := ""
+	if m.conn != nil && m.trafOK {
+		right = rs.cyan.Render("▼ "+m.rate(m.trafDownSpeed)) + " " + rs.magenta.Render("▲ "+m.rate(m.trafUpSpeed)) + " "
+	}
+	left := rs.brand.Render("noctis")
+	if m.cardLines() == 0 {
+		// The speeds keep their columns: a long reason gives way to them.
+		room := m.rw() - present.Width("noctis │ ▪ ") - lipgloss.Width(right) - 2
+		left += rs.faint.Render(" │ ") + rs.style(m.statusTone()).Render(m.cardMark(m.connCard().tone == toneBusy)+" "+fitText(room, m.statusForms()...))
+	}
 	return " " + m.spread(left, right)
 }
 
-// richStatus is the connection state with a coloured dot. The words are
-// compactStatus — the same short form the collapsed flat footer leads with, so
-// the two renderers cannot word the same state differently. The socks/http
-// endpoint is long and lives on Log/Traffic.
-func (m Model) richStatus() string {
-	rs := m.rs
-	style := rs.dim
-	switch {
-	case m.tunModal():
-		style = rs.red
-	case m.tunRecovering():
-		// A grace window is a wait, not a fault.
-		style = rs.yellow
-	case m.conn != nil:
-		style = rs.green
-	case m.connecting:
-		style = rs.yellow
-	case m.connErr != "":
-		style = rs.red
-	}
-	return style.Render("▪ " + m.compactStatus())
-}
+// statusTone is the connection's tone where it stands in a line of its own.
+func (m Model) statusTone() tone { return m.connCard().tone }
 
-// richTabs is the badge tab strip: the current screen as a filled accent badge,
-// the rest as dim chips.
+// richTabs is the tab strip: the current screen as a filled badge, the rest as
+// plain names. The names carry no brackets: six pairs of them were a third of the
+// strip and said nothing the digits do not.
 func (m Model) richTabs() string {
-	rs := m.rs
-	parts := make([]string, 0, screenCount)
-	for s := ScreenServers; s <= screenCount; s++ {
-		label := numLabel(int(s)) + " " + m.cat.T(screenKey(s))
-		if s == m.screen {
-			parts = append(parts, rs.badge.Render(label))
-		} else {
-			parts = append(parts, rs.tabIdle.Render("[ "+label+" ]"))
-		}
-	}
-	line := " " + strings.Join(parts, " ")
-	if m.screen == ScreenRoutes {
-		line += "  " + rs.dim.Render(m.cat.T("tui.routing.current", "mode", m.routingMode()))
-	}
-	return m.padRich(line)
-}
-
-// richPanel frames the work area between the tab strip and the keybar with a
-// full-width rule top and bottom, and a one-column margin on each side. It does
-// NOT draw vertical side borders: a right border cannot stay aligned when the
-// terminal draws flags and emoji wider than the width it reports (the padding
-// before the border is pushed with the glyphs), so the border zig-zags row to
-// row. Rules span the whole width and never carry emoji, so they stay straight;
-// the emoji reserve keeps a wide-drawn name from spilling past the frame.
-func (m Model) richPanel() string {
-	contentW := m.rw() - 2                // a blank column each side, no vertical borders
-	contentH := m.height - m.chromeRows() // header, tabs, the two rules, the keybar
-	if contentH < 1 {
-		contentH = 1
-	}
-	rule := m.rs.divider.Render(strings.Repeat("─", m.rw()))
 	var b strings.Builder
-	b.WriteString(rule)
-	b.WriteByte('\n')
-	for _, ln := range strings.Split(m.richContent(contentW, contentH), "\n") {
-		b.WriteByte(' ')
-		b.WriteString(ln)
-		b.WriteByte(' ')
-		b.WriteByte('\n')
-	}
-	b.WriteString(rule)
-	return b.String()
-}
-
-// richContent is the styled work area: a split of list and detail on a wide
-// terminal, the list alone otherwise.
-func (m Model) richContent(w, h int) string {
-	// The servers screen is its own master-detail layout, coloured.
-	if m.screen == ScreenServers {
-		return strings.Join(m.richServersMaster(w, h), "\n")
-	}
-	if hasDetail(m.screen) && m.rw() >= splitAt {
-		leftW := w - detailWidth - 3
-		left := m.richLeft(leftW, h)
-		right := m.styleDetail(fit(m.detailForScreen(detailWidth), h, detailWidth))
-		sep := m.rs.divider.Render(" │ ")
-		out := make([]string, h)
-		for i := 0; i < h; i++ {
-			out[i] = left[i] + sep + right[i]
-		}
-		return strings.Join(out, "\n")
-	}
-	return strings.Join(m.richLeft(w, h), "\n")
-}
-
-// styleRows colours a list body: the column header dim, the focused row on the
-// selection background with an accent caret, the rest in the text colour.
-func (m Model) styleRows(lines []string, w int) []string {
-	rs := m.rs
-	if !hasCursor(m.screen) || m.rowCount() == 0 {
-		for i := range lines {
-			lines[i] = rs.text.Render(lines[i])
-		}
-		return lines
-	}
-	row := 1 + (m.cursor - m.top)
-	for i := range lines {
-		switch {
-		case i == 0:
-			lines[i] = rs.dim.Render(lines[i]) // column header
-		case i == row:
-			s := lines[i]
-			if strings.HasPrefix(s, ">") {
-				s = "▸" + s[1:] // same width; colour comes from rowSel below
-			}
-			lines[i] = rs.rowSel.Render(rs.title.Render(s))
-		default:
-			lines[i] = rs.text.Render(lines[i])
-		}
-	}
-	return lines
-}
-
-// styleDetail colours the side panel: the first line (the name) bright, the rest
-// dim.
-func (m Model) styleDetail(lines []string) []string {
-	rs := m.rs
-	for i := range lines {
-		if i == 0 {
-			lines[i] = rs.title.Render(lines[i])
+	x := 0
+	for _, s := range m.tabSpans() {
+		b.WriteString(strings.Repeat(" ", maxInt(0, s.x-x)))
+		if s.screen == m.screen {
+			b.WriteString(m.rs.badge.Render(s.text))
 		} else {
-			lines[i] = rs.dim.Render(lines[i])
+			b.WriteString(m.rs.tabIdle.Render(s.text))
 		}
+		x = s.x + s.w
 	}
-	return lines
+	return m.padRich(b.String())
 }
 
 // richKeybar is the actions zone: the keys for this screen, and the cursor
@@ -228,45 +115,40 @@ func (m Model) styleDetail(lines []string) []string {
 func (m Model) richKeybar() string {
 	rs := m.rs
 	if m.filtering {
-		// Typing a filter takes the whole bar (the tab strip keeps the chip once
-		// the query is held).
+		// Typing a filter takes the whole bar.
+		hint := m.keyName(m.cat.T("tui.filter.hint"))
 		return " " + m.spread(rs.key.Render("/")+" "+
-			rs.text.Render(m.cat.T("tui.filter.prompt", "query", present.Line(m.filter)))+
-			"  "+rs.dim.Render(m.cat.T("tui.filter.hint")), "")
+			rs.text.Render(m.filterInput.view(m.rw()-present.Width(hint)-6))+
+			"  "+rs.dim.Render(hint), "")
 	}
-	if m.tunModal() {
-		// The backdrop's hints would offer keys the fault's layer holds; the
-		// bar says the layer's own instead.
-		return " " + m.spread(m.richActions(m.tunHints()), "")
+	if _, rest := m.messageParts(); rest != "" {
+		_, style := m.message()
+		return " " + m.spread(" "+style.Render(rest), "")
 	}
-	lead, fields, trailer := m.footerLayout()
-	left := m.richActions(fields)
+	lead, hints, trailer := m.footerLayout()
+	left := m.richHints(hints)
 	if lead != "" {
 		// The held filter's chip and the form's unsaved mark: state that belongs
-		// beside the keys that act on it. Six tab chips already fill the strip
-		// above, so the keybar is where it fits.
+		// beside the keys that act on it.
 		style := rs.cyan
-		if m.screen == ScreenSettings && m.settingsDirty() {
+		if m.screen == ScreenSettings {
 			style = rs.yellow
 		}
 		left = style.Render(strings.TrimRight(lead, " ")) + "  " + left
 	}
 	right := ""
 	if trailer != "" {
-		right = rs.dim.Render(trailer)
+		right = rs.dim.Render(trailer) + " "
 	}
 	return " " + m.spread(left, right)
 }
 
-// richActions renders the screen's action hints with the keys accented. The hint
-// string is "key label  key label …"; each leading token is a key. Which hints
-// are drawn comes from footerLayout, so the keybar and the mouse map agree.
-func (m Model) richActions(fields []string) string {
-	rs := m.rs
-	out := make([]string, 0, len(fields))
-	for _, f := range fields {
-		key, label, _ := strings.Cut(f, " ")
-		out = append(out, rs.key.Render(key)+" "+rs.dim.Render(label))
+// richHints renders the keybar's hints with the keys accented. Which hints are
+// drawn comes from footerLayout, so the keybar and the mouse map agree.
+func (m Model) richHints(hints []hint) string {
+	out := make([]string, 0, len(hints))
+	for _, h := range hints {
+		out = append(out, m.rs.key.Render(h.key)+" "+m.rs.dim.Render(h.label))
 	}
 	return strings.Join(out, "  ")
 }
@@ -336,8 +218,25 @@ func (m Model) modalWidth() int {
 	return 8
 }
 
+// maxFormW is the width a form or a list of choices reads well at; a sentence
+// across the whole of a wide terminal does not.
+const maxFormW = 76
+
+// formWidth is the width of an overlay that takes input. It depends on the frame
+// alone, so the box does not change size under the text being typed.
+func (m Model) formWidth() int { return minInt(m.modalWidth(), maxFormW) }
+
+// steady holds a modal at width w whatever its lines are: the box is as wide as
+// its widest line, and here that is always the first.
+func steady(lines []string, w int) []string {
+	if len(lines) > 0 {
+		lines[0] = padRich(lines[0], w)
+	}
+	return lines
+}
+
 // overlayContent is the inner lines of the active overlay, styled; nil when none
-// is open. Order mirrors the flat render()'s overlay precedence.
+// is open. Order mirrors the flat path's overlay precedence.
 func (m Model) overlayContent() []string {
 	rs := m.rs
 	switch {
@@ -364,32 +263,23 @@ func (m Model) overlayContent() []string {
 	case m.confirm != confirmNone:
 		return m.confirmContentRich()
 	case m.editing:
-		return append(m.editorLines(m.modalWidth(), &rs), "", m.buttonRowRich(m.buttons()))
+		return append(steady(m.editorLines(m.formWidth()), m.formWidth()), "", m.buttonRowRich(m.buttons()))
 	case m.adding:
-		title, prompt := m.addLabels()
-		lines := []string{
-			rs.title.Render(title), "",
-			rs.text.Render(prompt) + rs.text.Render(m.addInput.view(m.modalWidth()-present.Width(prompt)-2, func(v string) string { return rs.key.Render(v) })),
-			"",
-		}
-		note := rs.dim
-		if m.addErr {
-			note = rs.red
-		}
-		for _, ln := range m.addNote(m.modalWidth()) {
-			lines = append(lines, note.Render(ln))
-		}
-		return append(lines, "", m.buttonRowRich(m.buttons()))
+		return append(steady(m.addLines(m.formWidth()), m.formWidth()), "", m.buttonRowRich(m.buttons()))
+	case m.picking:
+		return append(m.reachLines(m.formWidth()), "", m.buttonRowRich(m.buttons()))
 	case m.renaming:
 		titleK, promptK, invalidK := m.renameKeys()
 		lines := []string{
 			rs.title.Render(m.cat.T(titleK, "name", present.Line(m.renameID))), "",
-			rs.text.Render(m.cat.T(promptK)) + rs.text.Render(m.renameInput.view(m.modalWidth()-14, func(v string) string { return rs.key.Render(v) })),
+			rs.text.Render(m.cat.T(promptK)) + rs.text.Render(m.renameInput.view(m.formWidth()-present.Width(m.cat.T(promptK)))),
 		}
 		if m.renameErr {
 			lines = append(lines, "", rs.red.Render(m.cat.T(invalidK)))
 		}
-		return append(lines, "", m.buttonRowRich(m.buttons()))
+		return append(steady(lines, m.formWidth()), "", m.buttonRowRich(m.buttons()))
+	case m.ruleForm.open:
+		return append(steady(m.ruleLines(m.formWidth()), m.formWidth()), "", m.buttonRowRich(m.buttons()))
 	case m.palette:
 		return m.paletteContentRich()
 	}
@@ -407,29 +297,9 @@ func (m Model) confirmContentRich() []string {
 	return append(lines, "", m.buttonRowRich(m.buttons()))
 }
 
-// paletteContentRich is the palette overlay's content for the rich renderer: the
-// query, then the matching actions with the cursor row on the selection colour.
+// paletteContentRich is the palette overlay's content for the rich renderer.
 func (m Model) paletteContentRich() []string {
-	rs := m.rs
-	lines := []string{
-		rs.title.Render(m.cat.T("tui.pal.title")),
-		rs.text.Render(m.cat.T("tui.pal.prompt")) + rs.text.Render(m.paletteInput.view(m.modalWidth()-6, func(v string) string { return rs.key.Render(v) })),
-		"",
-	}
-	entries := m.paletteFiltered()
-	if len(entries) == 0 {
-		lines = append(lines, rs.dim.Render(m.cat.T("tui.pal.none")))
-	}
-	start, win := m.paletteWindow(entries)
-	for i, e := range win {
-		name := padCol(m.cat.T(e.nameKey), paletteNameW, false)
-		if start+i == m.paletteCursor {
-			lines = append(lines, rs.rowSel.Render(rs.title.Render("▸ "+name)+rs.key.Render(keyGlyph(e.key))))
-		} else {
-			lines = append(lines, rs.text.Render("  "+name)+rs.key.Render(keyGlyph(e.key)))
-		}
-	}
-	return append(lines, "", m.buttonRowRich(m.buttons()))
+	return append(m.paletteLines(m.formWidth()), "", m.buttonRowRich(m.buttons()))
 }
 
 // richComposite dims the base frame and lays the modal box over its centre, the
@@ -466,12 +336,20 @@ func (m Model) richComposite(base, modal string) string {
 		plainW := lipgloss.Width(rows[y])
 		var left, right string
 		if offX <= plainW {
-			left = xansi.Cut(rows[y], 0, offX)
+			// A cut never splits a wide character, so either side can come out a
+			// column off; the box and the row's end stay where they are.
+			left = padRich(xansi.Truncate(rows[y], offX, ""), offX)
 		} else {
 			left = rows[y] + strings.Repeat(" ", offX-plainW)
 		}
 		if end := offX + lipgloss.Width(ml); end < plainW {
 			right = xansi.Cut(rows[y], end, plainW)
+			switch over := lipgloss.Width(right) - (plainW - end); {
+			case over > 0:
+				right = " " + xansi.Cut(rows[y], end+1, plainW)
+			case over < 0:
+				right = strings.Repeat(" ", -over) + right
+			}
 		}
 		rows[y] = rs.faint.Render(left) + ml + rs.faint.Render(right)
 	}

@@ -1,4 +1,4 @@
- Confirm                                                                        
+ Please confirm                                                                 
                                                                                 
  Restoring sends traffic outside the tunnel.                                    
                                                                                 

@@ -1,0 +1,24 @@
+ What goes through the server                                                   
+                                                                                
+ > Local proxy  in use                                                          
+     Opens a proxy on this computer. The apps you give its address to use it,   
+     and nothing else changes.                                                  
+                                                                                
+   System proxy                                                                 
+     Points the system proxy settings at noctis: browsers and many programs use 
+     them. The previous ones come back when you disconnect.                     
+                                                                                
+   Whole machine                                                                
+     Sends all traffic through a virtual network interface, programs that       
+     ignore proxy settings included. If it fails, traffic is blocked until you  
+     retry or restore the network. The local network, printers included, cannot 
+     be reached meanwhile; Settings changes that.                               
+                                                                                
+ Choosing another one reconnects to nl-ams-1.                                   
+ noctis starts with this one.                                                   
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+ [Cancel  esc]   [Choose  Enter]                                                

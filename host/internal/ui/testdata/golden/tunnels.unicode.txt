@@ -1,8 +1,8 @@
- noctis · not connect 1 Servers 2 Routes 3 Traffic 4 Log [5 Tunnels] 6 Settings 
+ noctis               1 Servers 2 Routes 3 Traffic 4 Log [5 Tunnels] 6 Settings 
 ────────────────────────────────────────────────────────────────────────────────
-  SESSION     SURFACE   CORE        MODE  STATE                                 
-> 5e55i0n1    socks     sing-box       0  active                                
-  dead5e55    system    xray           2  stale (owne…                          
+   SERVER                STATE          REACH          OPENED BY       CORE     
+>  5e55i0n1              active         Local proxy    noctis run      sing-box 
+   dead5e55              not running    System proxy   noctis          xray     
                                                                                 
                                                                                 
                                                                                 
@@ -20,5 +20,5 @@
                                                                                 
                                                                                 
 ────────────────────────────────────────────────────────────────────────────────
- not connected · mode 0 (m to change, Enter to connect)                         
- x stop  o details  ? help  q quit                                          1/2 
+ Not connected · Local proxy                                                    
+ x stop  o details  esc back  ? help  q quit                                1/2 

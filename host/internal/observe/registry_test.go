@@ -227,3 +227,34 @@ func TestNowIsAClock(t *testing.T) {
 		t.Error("Now is zero")
 	}
 }
+
+// Another command lists the registry while the owner updates and withdraws its
+// record: `noctis stop` does so for as long as it waits. Neither the update nor
+// the removal may fail for that, or a session that ended stays on record.
+func TestARecordIsUpdatedAndGoesWhileItIsRead(t *testing.T) {
+	r := Open(t.TempDir())
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_, _ = r.List()
+			}
+		}
+	}()
+	defer func() { close(stop); <-done }()
+	for i := range 100 {
+		rec := record("cccc", os.Getpid())
+		for range 2 {
+			if err := r.Write(rec); err != nil {
+				t.Fatalf("round %d: write: %v", i, err)
+			}
+		}
+		if err := r.Remove("cccc"); err != nil {
+			t.Fatalf("round %d: remove: %v", i, err)
+		}
+	}
+}

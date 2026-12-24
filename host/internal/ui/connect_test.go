@@ -12,9 +12,13 @@ import (
 	"noctis/internal/present"
 )
 
+// noTest switches the connection test off, for a test about something else: a
+// connect then gives back the stream's command alone.
+var noTest = []app.ConfigEntry{{Name: "testConnection", Value: "false"}}
+
 func connModel(svc Service) tea.Model {
 	prof := present.Profile{Plain: true, Glyphs: present.GlyphASCII}
-	return tea.Model(New(i18n.Default, prof).WithSize(80, 20).WithService(svc).WithServers([]app.ServerSummary{
+	return tea.Model(New(i18n.Default, prof).WithSize(80, 20).WithService(svc).WithConfig(noTest).WithServers([]app.ServerSummary{
 		{ID: "1", Name: "one", Protocol: "vless"},
 		{ID: "2", Name: "two", Protocol: "vless"},
 	}))
@@ -28,7 +32,7 @@ func TestConnectFlow(t *testing.T) {
 	if !m.(Model).connecting {
 		t.Fatal("enter did not start connecting")
 	}
-	if !strings.Contains(m.(Model).render(), "connecting") {
+	if !strings.Contains(m.(Model).render(), "Connecting to one") {
 		t.Errorf("no connecting status:\n%s", m.(Model).render())
 	}
 	msg := runCmd(cmd)
@@ -43,9 +47,9 @@ func TestConnectFlow(t *testing.T) {
 	if mm.conn == nil || mm.connMeta.ServerID != "1" {
 		t.Errorf("conn/meta not set: %+v", mm.connMeta)
 	}
-	// The status shows connected and the row shows ACTIVE.
+	// The card names the server and the row says it is the one in use.
 	out := mm.render()
-	if !strings.Contains(out, "CONNECTED") || !strings.Contains(out, "active") {
+	if !strings.Contains(out, "Connected to one") || !strings.Contains(out, "connected  ") {
 		t.Errorf("connected frame:\n%s", out)
 	}
 	// A log line streams into the Log screen.
@@ -160,9 +164,18 @@ func TestQuitStopsConnection(t *testing.T) {
 	m := connModel(svc)
 	m, cmd := m.Update(keyPress("enter"))
 	m, _ = m.Update(runCmd(cmd)) // connected
-	next, cmd := m.Update(keyPress("q"))
+	// Leaving with a live session is a question, whatever the session reaches.
+	m, _ = m.Update(keyPress("q"))
+	if m.(Model).quitting || m.(Model).confirm != confirmQuit {
+		t.Fatal("q left a live session without asking")
+	}
+	next, cmd := m.Update(keyPress("y"))
 	if !next.(Model).quitting || cmd == nil {
-		t.Error("q did not quit with a cleanup command")
+		t.Fatal("y did not quit with a cleanup command")
+	}
+	runQuitCmd(cmd)
+	if !svc.connOut.stopped {
+		t.Error("quitting left the core running")
 	}
 }
 
@@ -185,7 +198,7 @@ func TestConnectGuards(t *testing.T) {
 func TestLogScreenEmpty(t *testing.T) {
 	m := New(i18n.Default, present.Profile{Plain: true, Glyphs: present.GlyphASCII}).WithSize(80, 20)
 	m.screen = ScreenLog
-	if !strings.Contains(m.render(), "No session") {
+	if !strings.Contains(m.render(), "Nothing is connected") {
 		t.Errorf("empty log screen:\n%s", m.render())
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -17,7 +18,7 @@ func withTTY(t *testing.T, tty bool, run func(tea.Model) error) {
 	oldOut, oldIn, oldRun := stdoutIsTTY, stdinIsTTY, runProgram
 	stdoutIsTTY = func() bool { return tty }
 	stdinIsTTY = func() bool { return tty }
-	runProgram = func(m tea.Model) (tea.Model, error) { return m, run(m) }
+	runProgram = func(m tea.Model, _ <-chan os.Signal) (tea.Model, error) { return m, run(m) }
 	t.Cleanup(func() { stdoutIsTTY, stdinIsTTY, runProgram = oldOut, oldIn, oldRun })
 }
 

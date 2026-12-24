@@ -39,7 +39,10 @@ func TestRoutingSelectOnRoutesScreen(t *testing.T) {
 	svc := &fakeService{}
 	m := routesModel(svc)
 	// The status shows the current routing.
-	if !strings.Contains(m.(Model).render(), "routing: rules") {
+	// With no profile in use the rules are empty, and an empty set of rules is
+	// everything through the server: the line says what happens, not the word
+	// in the store.
+	if !strings.Contains(m.(Model).render(), "*G everything") {
 		t.Errorf("routing not shown:\n%s", m.(Model).render())
 	}
 	// The routing mode is the screen's own subject, so its keys are upper case
@@ -52,7 +55,7 @@ func TestRoutingSelectOnRoutesScreen(t *testing.T) {
 	if svc.routingSet != "global" {
 		t.Errorf("global not persisted: %q", svc.routingSet)
 	}
-	if !strings.Contains(m.(Model).render(), "routing: global") {
+	if !strings.Contains(m.(Model).render(), "*G everything") {
 		t.Errorf("status not updated:\n%s", m.(Model).render())
 	}
 	// D selects direct, R selects rules.
@@ -60,21 +63,26 @@ func TestRoutingSelectOnRoutesScreen(t *testing.T) {
 	if m.(Model).routing != "direct" {
 		t.Errorf("D: %q", m.(Model).routing)
 	}
+	// R needs rules to go by: without a profile in use it says so and changes
+	// nothing.
 	m, _ = m.Update(keyPress("R"))
-	if m.(Model).routing != "rules" {
-		t.Errorf("R: %q", m.(Model).routing)
+	if m.(Model).routing != "direct" || m.(Model).flash == "" {
+		t.Errorf("R with no profile: routing %q, message %q", m.(Model).routing, m.(Model).flash)
 	}
-	// The footer lists the profile keys first and the routing keys after them,
-	// since the width drops from the tail (§5.9); the help has them all.
+	mm := m.(Model)
+	mm.profiles[0].Active = true
+	m, _ = mm.Update(keyPress("R"))
+	if m.(Model).routing != "rules" || !strings.Contains(m.(Model).render(), "*R by profile") {
+		t.Errorf("R: %q\n%s", m.(Model).routing, m.(Model).render())
+	}
+	// The footer lists what can be done with the profile under the cursor.
 	lines := strings.Split(m.(Model).render(), "\n")
-	if !strings.Contains(lines[len(lines)-1], "↵ use") {
+	if !strings.Contains(lines[len(lines)-1], "Enter stop using") {
 		t.Errorf("routes footer: %q", lines[len(lines)-1])
 	}
-	wide := m.(Model)
-	wide.width = 140
-	lines = strings.Split(wide.render(), "\n")
-	if !strings.Contains(lines[len(lines)-1], "G global") {
-		t.Errorf("wide routes footer: %q", lines[len(lines)-1])
+	// The routing keys stand beside what they choose rather than on the keybar.
+	if strings.Contains(lines[len(lines)-1], "G ") {
+		t.Errorf("the keybar repeats the routing line: %q", lines[len(lines)-1])
 	}
 }
 
@@ -96,9 +104,9 @@ func TestRoutingKeysScopedToRoutes(t *testing.T) {
 func TestRoutingChangeWhileConnectedReconnects(t *testing.T) {
 	svc := &fakeService{connOut: newFakeConn("one")}
 	m := tea.Model(New(i18n.Default, present.Profile{Plain: true, Glyphs: present.GlyphASCII}).WithSize(90, 16).
-		WithService(svc).WithServers([]app.ServerSummary{{ID: "1", Name: "one"}}))
+		WithService(svc).WithRouting("direct").WithServers([]app.ServerSummary{{ID: "1", Name: "one"}}))
 	m, cmd := m.Update(keyPress("enter"))
-	m, _ = m.Update(runCmd(cmd)) // connected, routing rules
+	m, _ = m.Update(runCmd(cmd)) // connected, routing direct
 	mm := m.(Model)
 	mm.screen = ScreenRoutes
 	m = tea.Model(mm)

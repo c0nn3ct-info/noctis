@@ -293,7 +293,7 @@ var ErrTooLarge = errors.New("file is larger than the limit")
 // store. An unbounded read of a file another process is appending to is how a
 // reader turns into an out-of-memory kill.
 func ReadLimited(path string, max int64) ([]byte, error) {
-	f, err := os.Open(path)
+	f, err := openShared(path)
 	if err != nil {
 		return nil, err
 	}

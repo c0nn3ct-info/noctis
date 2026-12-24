@@ -1,10 +1,10 @@
- noctis · not connect 1 Servers 2 Routes 3 Traffic 4 Log [5 Tunnels] 6 Settings 
+ noctis               1 Servers 2 Routes 3 Traffic 4 Log [5 Tunnels] 6 Settings 
 --------------------------------------------------------------------------------
                                                                                 
-  No sessions observed                                                          
+  Nothing is connected                                                          
                                                                                 
-  This does not prove none run — only that the registry this reader sees is     
-  empty.                                                                        
+  Connections appear here whoever started them: this window, noctis up in       
+  another terminal, or the browser extension. Another user's are not visible.   
                                                                                 
                                                                                 
                                                                                 
@@ -20,5 +20,5 @@
                                                                                 
                                                                                 
 --------------------------------------------------------------------------------
- not connected · mode 0 (m to change, Enter to connect)                         
- x stop  o details  ? help  q quit                                              
+ Not connected - Local proxy                                                    
+ esc back  ? help  q quit                                                       

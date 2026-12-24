@@ -66,7 +66,10 @@ func TestMain(m *testing.M) {
 // first outbound's test_delay picks the answer: "ok" (42ms), "timeout",
 // "garbage" (not JSON), "zero" (a 200 with no delay), "exit" (log a fatal line
 // and exit before the API is up), "noapi" (never serve), "noproxy" (the API
-// answers but the proxy is not loaded yet, as mihomo does while it starts).
+// answers but the proxy is not loaded yet, as mihomo does while it starts),
+// "dieinload" (the API answers, then the core exits while loading the proxy),
+// "hangup" (the delay request is cut off without an answer). A file named in
+// NOCTIS_FAKE_QUERY_COPY receives the delay request's query.
 func fakeTester(doc, exp map[string]any) {
 	api, _ := exp["clash_api"].(map[string]any)
 	addr, _ := api["external_controller"].(string)
@@ -128,6 +131,10 @@ func serveFakeTester(addr, secret, behavior string) {
 			return
 		}
 		if r.URL.Path == "/proxies/"+delayTag {
+			if behavior == "dieinload" {
+				fmt.Fprintln(os.Stderr, "FATAL[0000] load proxy: tester refused")
+				os.Exit(1)
+			}
 			if behavior == "noproxy" {
 				w.WriteHeader(http.StatusNotFound)
 				fmt.Fprint(w, `{"message":"resource not found"}`)
@@ -136,7 +143,14 @@ func serveFakeTester(addr, secret, behavior string) {
 			fmt.Fprint(w, `{"name":"proxy-out"}`)
 			return
 		}
+		if p := os.Getenv("NOCTIS_FAKE_QUERY_COPY"); p != "" {
+			_ = os.WriteFile(p, []byte(r.URL.RawQuery), 0o600)
+		}
 		switch behavior {
+		case "hangup":
+			if c, _, err := w.(http.Hijacker).Hijack(); err == nil {
+				c.Close()
+			}
 		case "timeout":
 			fmt.Fprintln(os.Stderr, "ERROR[0003] outbound/hysteria2[proxy-out]: handshake timed out")
 			w.WriteHeader(http.StatusGatewayTimeout)

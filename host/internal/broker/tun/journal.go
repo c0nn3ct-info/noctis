@@ -61,6 +61,11 @@ type Record struct {
 	// route dropped from the record at the first failure would be treated as
 	// foreign by every later pin and never leave.
 	StalePins []ScopedRoute `json:",omitempty"`
+	// GatewayRoute is the system's own route to the default gateway, which the
+	// capture core's takes the place of (see GatewayRoute), nil when there was none
+	// to replace. It is written BEFORE the core starts, so whatever ends the capture
+	// puts it back.
+	GatewayRoute *GatewayRoute `json:",omitempty"`
 	// DNS is the system DNS override (see DNSOverrider), nil when none was
 	// wanted. It is written BEFORE the override is, so a broker that dies mid-write,
 	// or a recovery that finds the record in any phase, knows to remove it. It
@@ -301,7 +306,7 @@ func (j *Journal) replace(data []byte) error {
 func (j *Journal) Clear() error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if err := os.Remove(filepath.Join(j.dir, journalFile)); err != nil && !os.IsNotExist(err) {
+	if err := runtimefs.RemoveFile(filepath.Join(j.dir, journalFile)); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	j.last = nil

@@ -387,6 +387,9 @@ func TestDarwinRootHelperPaths(t *testing.T) {
 	if NewDNSFlusher() == nil || NewResolverReader() == nil || func() bool { p, u := NewGatewayPin(); return p == nil || u == nil }() {
 		t.Fatal("a darwin helper is nil")
 	}
+	if find, restore := NewGatewayRoute(); find == nil || restore == nil {
+		t.Fatal("the gateway's route is not put back")
+	}
 	if apply, restore := NewDNSOverrider(); apply == nil || restore == nil {
 		t.Fatal("the DNS override is nil")
 	}

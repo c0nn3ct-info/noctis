@@ -32,13 +32,16 @@ type UpInput struct {
 	// Ref names the server; empty means the selected one.
 	Ref  string
 	Core domain.Core
-	// Port and HTTPPort override the preferences' ports; zero picks a free
-	// one. sing-box and mihomo listen mixed on Port; xray gets socks on
-	// Port and http on HTTPPort.
+	// Port and HTTPPort override the preferences' ports; zero is the port
+	// noctis keeps for itself (ports.go). sing-box and mihomo listen mixed on
+	// Port; xray gets socks on Port and http on HTTPPort.
 	Port     int
 	HTTPPort int
-	Mode     domain.RoutingMode
-	Profile  string
+	// AnyPort takes any free port instead of the kept one, for a session whose
+	// one program is told the address when it starts.
+	AnyPort bool
+	Mode    domain.RoutingMode
+	Profile string
 	// SystemMode is 0 (a listener only), 2 (point the machine's proxy settings at
 	// it), or 3 (TUN: the privileged component captures the machine and hands
 	// it to this session's core, which dials out through its gateway); see
@@ -91,6 +94,9 @@ type Running struct {
 	// machine is captured and Endpoints is empty: the only listener is the
 	// capture's upstream, not a proxy an app can be pointed at.
 	System int `json:"system"`
+	// BusyPort is the port noctis keeps for its listener when another program
+	// held it and this session listens elsewhere; 0 otherwise.
+	BusyPort int `json:"busyPort,omitempty"`
 
 	// Events carries the core's log lines and its exit. Closed after the exit.
 	Events <-chan engine.Event `json:"-"`
@@ -115,6 +121,8 @@ type Running struct {
 	// has one (sing-box, mihomo); empty for xray.
 	clashAddr   string
 	clashSecret string
+	// server is what the session dials, for a check that failed to look closer.
+	server *domain.Server
 }
 
 // ClashAPI is the core's stats controller — its loopback address and secret —
@@ -234,9 +242,10 @@ func (a *App) Up(ctx context.Context, in UpInput) (*Running, error) {
 	// In mode 3 the core listens only where the capture hands it the machine's
 	// traffic (§2).
 	var endpoints []compile.Endpoint
+	var ports portNews
 	if tun != nil {
 		endpoints = []compile.Endpoint{tun.upstreamEndpoint()}
-	} else if endpoints, err = endpointsFor(coreID, in, st.Preferences.Ports); err != nil {
+	} else if endpoints, ports, err = endpointsFor(coreID, in, st.Preferences.Ports, st.KeptPorts); err != nil {
 		return nil, err
 	}
 	bind := st.Preferences.BindInterface
@@ -312,6 +321,7 @@ func (a *App) Up(ctx context.Context, in UpInput) (*Running, error) {
 		_ = reg.Remove(id)
 		return nil, fmt.Errorf("publish the session: %w", err)
 	}
+	a.keepPorts(ports.picked)
 	mailbox := control.Open(a.Dirs.Run, id)
 	stops := make(chan control.Request, 1)
 	watchCtx, cancelWatch := context.WithCancel(context.Background())
@@ -325,7 +335,8 @@ func (a *App) Up(ctx context.Context, in UpInput) (*Running, error) {
 		ID: id, Server: s.Name, Core: coreID, Version: info.Version, Variant: compiled.Variant, Endpoints: compiled.Endpoints,
 		Warnings: compiled.Warnings, Mode: mode, Profile: profileName, Digest: compiled.Digest, PID: sess.PID,
 		Events: events, StopRequests: stops, sess: sess, reg: reg, record: rec, events: events, mailbox: mailbox, cancelWatch: cancelWatch, app: a,
-		clashAddr: clashAddrOf(clash), clashSecret: clashSecretOf(clash), System: systemMode,
+		clashAddr: clashAddrOf(clash), clashSecret: clashSecretOf(clash), server: s, System: systemMode,
+		BusyPort: ports.busy,
 	}
 	// The session takes the lease over; tun goes nil so the deferred release
 	// above leaves it alone, and Stop is what puts the interface back.
@@ -428,57 +439,21 @@ func pickCore(s *domain.Server, asked, preferred domain.Core, installed []core.I
 // routingFor is the mode and rule set a session runs with: the store's pick,
 // overridden by what the command said.
 func (a *App) routingFor(st *store.State, mode domain.RoutingMode, profile string) (domain.RoutingMode, *domain.Routing, string, error) {
-	if mode == "" {
-		mode = st.Routing.Mode
-	}
-	switch {
-	case profile != "":
+	if profile != "" {
 		p, err := resolveProfile(st, profile)
 		if err != nil {
 			return "", nil, "", err
 		}
 		return domain.RoutingRules, &p.Routing, p.Name, nil
-	case st.Routing.ActiveProfileID != "":
-		if p := st.RoutingProfileByID(st.Routing.ActiveProfileID); p != nil {
-			return mode, &p.Routing, p.Name, nil
-		}
+	}
+	stored, active := st.RoutingInForce()
+	if mode == "" {
+		mode = stored
+	}
+	if active != nil {
+		return mode, &active.Routing, active.Name, nil
 	}
 	return mode, nil, "", nil
-}
-
-// endpointsFor decides the listeners. A configured port is used as given; an
-// absent one is picked free here, so the compiled config names a real port
-// and readiness can check it.
-func endpointsFor(coreID domain.Core, in UpInput, ports store.Ports) ([]compile.Endpoint, error) {
-	socks := in.Port
-	if socks == 0 {
-		socks = ports.SOCKS
-	}
-	if socks == 0 {
-		p, err := freePort()
-		if err != nil {
-			return nil, err
-		}
-		socks = p
-	}
-	if coreID != domain.CoreXray {
-		return []compile.Endpoint{{Tag: "mixed-in", Kind: compile.EndpointMixed, Listen: compile.DefaultListen, Port: socks}}, nil
-	}
-	http := in.HTTPPort
-	if http == 0 {
-		http = ports.HTTP
-	}
-	if http == 0 {
-		p, err := freePort()
-		if err != nil {
-			return nil, err
-		}
-		http = p
-	}
-	return []compile.Endpoint{
-		{Tag: "socks-in", Kind: compile.EndpointSOCKS, Listen: compile.DefaultListen, Port: socks},
-		{Tag: "http-in", Kind: compile.EndpointHTTP, Listen: compile.DefaultListen, Port: http},
-	}, nil
 }
 
 // geoAssets are the routing databases mihomo reads out of its data directory.
@@ -602,6 +577,13 @@ func (a *App) StopSession(ctx context.Context, ref string, deadline time.Duratio
 		gone := true
 		for _, e := range listing.Entries {
 			if e.Record.SessionID == rec.SessionID && e.Alive {
+				gone = false
+			}
+		}
+		// A record that is there and did not read is not a session that ended.
+		// One removed between the listing and the read is gone at the next look.
+		for _, p := range listing.Problems {
+			if filepath.Base(p.Path) == rec.SessionID+".json" {
 				gone = false
 			}
 		}

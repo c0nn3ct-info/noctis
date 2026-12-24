@@ -71,16 +71,30 @@ func TestQuitAsksWhenTheSessionChangedTheSystem(t *testing.T) {
 	}
 }
 
-// A listener-only session changes nothing outside the process, so q leaves.
-func TestQuitDoesNotAskForAListenerSession(t *testing.T) {
-	m, cmd := tea.Model(quitModel(0)).Update(keyPress("q"))
-	if m.(Model).confirm != confirmNone {
-		t.Error("mode 0 asked for confirmation")
+// A listener is asked about too: the programs pointed at its address lose the
+// network the moment it goes, and `q` is one key away from `esc`. The question
+// names what that reach costs, and with nothing connected there is none.
+func TestQuitAsksForEveryReach(t *testing.T) {
+	for mode, want := range map[int]string{0: "proxy address", 2: "system proxy settings", 3: "virtual interface"} {
+		m, cmd := tea.Model(quitModel(mode)).Update(keyPress("q"))
+		if m.(Model).confirm != confirmQuit || m.(Model).quitting || cmd != nil {
+			t.Fatalf("mode %d: q did not ask", mode)
+		}
+		if out := oneLine(m.(Model).render()); !strings.Contains(out, want) {
+			t.Errorf("mode %d: the question does not name what goes (%q):\n%s", mode, want, m.(Model).render())
+		}
 	}
-	if !m.(Model).quitting || cmd == nil {
-		t.Error("q did not quit a listener session")
+	idle := quitModel(0)
+	idle.conn = nil
+	m, cmd := tea.Model(idle).Update(keyPress("q"))
+	if m.(Model).confirm != confirmNone || !m.(Model).quitting || cmd == nil {
+		t.Error("q with nothing connected did not simply leave")
 	}
 }
+
+// oneLine is a frame with its line breaks and padding folded, for text a layer
+// may have wrapped.
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // Ctrl+C is the interrupt, not the menu: it leaves without asking, and the
 // rollback still runs.
@@ -103,7 +117,7 @@ func TestCtrlCQuitsWithoutAsking(t *testing.T) {
 func TestConfirmQuestionWraps(t *testing.T) {
 	m := quitModel(2)
 	m.confirm, m.confirmName = confirmQuit, "one"
-	if !strings.Contains(m.render(), "before mode 2") {
+	if !strings.Contains(oneLine(m.render()), "back to what they were.") {
 		t.Errorf("the end of the question was cut off:\n%s", m.render())
 	}
 	// A word longer than the line is cut, since nothing else can be done with
@@ -176,9 +190,9 @@ func TestOverlayButtons(t *testing.T) {
 	}{
 		{"remove", func(m *Model) { m.confirm, m.confirmName = confirmRemove, "one" }, []string{"Cancel  n", "Remove  y"}, true},
 		{"quit", func(m *Model) { m.confirm, m.confirmName = confirmQuit, "one" }, []string{"Stay  n", "Quit  y"}, true},
-		{"add", func(m *Model) { m.adding = true }, []string{"Cancel  esc", "Add  ↵"}, false},
-		{"rename", func(m *Model) { m.renaming, m.renameKind = true, renameProfile }, []string{"Cancel  esc", "Save  ↵"}, false},
-		{"palette", func(m *Model) { m.palette = true }, []string{"Close  esc", "Run  ↵"}, false},
+		{"add", func(m *Model) { m.adding = true }, []string{"Cancel  esc", "Add  Enter"}, false},
+		{"rename", func(m *Model) { m.renaming, m.renameKind = true, renameProfile }, []string{"Cancel  esc", "Save  Enter"}, false},
+		{"palette", func(m *Model) { m.palette = true }, []string{"Close  esc", "Run  Enter"}, false},
 	}
 	for _, c := range cases {
 		m := quitModel(0)

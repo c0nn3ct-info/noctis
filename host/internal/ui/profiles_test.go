@@ -126,7 +126,7 @@ func TestProfileRemoveAsksFirst(t *testing.T) {
 		t.Fatalf("d removed without asking: %v", m.(Model).confirm)
 	}
 	out := m.(Model).render()
-	if !strings.Contains(out, "«default»") || !strings.Contains(out, "Its rules go with it") {
+	if !strings.Contains(out, `"default"`) || !strings.Contains(out, "Its rules go with it") {
 		t.Errorf("confirmation:\n%s", out)
 	}
 	// The safe answer is the default; only y removes.
@@ -159,7 +159,7 @@ func TestProfileRulesInTheDetailPanel(t *testing.T) {
 		t.Errorf("asked for %q, want p1", svc.profShown)
 	}
 	out := m.(Model).render()
-	for _, want := range []string{"proxy domain example.net", "direct geoip private", "block geosite ads", "in use"} {
+	for _, want := range []string{"through the server", "  example.net", "directly", "  geoip:private", "blocked", "  geosite:ads", "in use"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("panel missing %q:\n%s", want, out)
 		}

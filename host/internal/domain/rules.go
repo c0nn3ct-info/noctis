@@ -56,11 +56,12 @@ func HostGlobSubtreeSource(pattern string) string {
 	return `^(?:.*\.)?` + hostGlobBody(pattern) + `$`
 }
 
-// SplitDomainPatterns sorts entries into plain hosts and globs, dropping blanks.
+// SplitDomainPatterns sorts entries into plain hosts and globs, dropping blanks,
+// each in the form a request carries (HostASCII).
 func SplitDomainPatterns(entries []string) DomainPatterns {
 	var out DomainPatterns
 	for _, raw := range entries {
-		entry := strings.TrimSpace(raw)
+		entry := HostASCII(strings.TrimSpace(raw))
 		if entry == "" {
 			continue
 		}

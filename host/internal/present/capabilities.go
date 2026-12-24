@@ -205,7 +205,7 @@ func resolveTheme(cfg CapConfig, flags CapFlags) (string, string) {
 	case "auto", "dark", "light", "high-contrast", "mono":
 		return cfg.Theme, "config"
 	}
-	return "dark", "default"
+	return "auto", "default"
 }
 
 func resolveMouse(env CapEnv, cfg CapConfig, flags CapFlags, plain bool) bool {

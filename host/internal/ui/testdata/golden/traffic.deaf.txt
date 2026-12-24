@@ -1,0 +1,24 @@
+ noctis               1 Servers 2 Routes [3 Traffic] 4 Log 5 Tunnels 6 Settings 
+--------------------------------------------------------------------------------
+                                                                                
+  Waiting for the first figures                                                 
+                                                                                
+  The core reports its traffic every few seconds.                               
+                                                                                
+  server      nl-ams-1                                                          
+  test        The server did not accept the REALITY keys                        
+  connected   1 h 23 min                                                        
+  reach       Local proxy, by the rules of "default"                            
+  core        sing-box                                                          
+  endpoint    socks5://127.0.0.1:1080                                           
+                                                                                
+  c copies the address. Give it to an app as its SOCKS or HTTP proxy.           
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+--------------------------------------------------------------------------------
+ No traffic through nl-ams-1 - Local proxy - socks5://127.0.0.1:1080            
+ x disconnect  c copy address  t test  m reach  esc back  ? help  q quit        

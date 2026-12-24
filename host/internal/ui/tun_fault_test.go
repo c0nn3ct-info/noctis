@@ -98,7 +98,7 @@ func TestCaptureEndedUnexpectedly(t *testing.T) {
 		t.Fatal("an unexpected off did not say so")
 	}
 	frame := m.render()
-	for _, want := range []string{"The capture ended — traffic is no longer tunnelled.", "[Disconnect  x]", "[Retry  ↵]"} {
+	for _, want := range []string{"The capture ended - traffic is no longer tunnelled.", "[Disconnect  x]", "[Retry  Enter]"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("ended frame lacks %q:\n%s", want, frame)
 		}
@@ -159,10 +159,10 @@ func TestFaultClosesOtherConfirms(t *testing.T) {
 		t.Error("the block closed its own question")
 	}
 	e, _ := modeThree(t, plainASCII)
-	e.confirm = confirmSystemMode
+	e.confirm = confirmRemove
 	e, _ = phase(e, privileged.PhaseOff, 2)
 	if e.confirm != confirmNone {
-		t.Errorf("a mode question survived the capture ending: %v", e.confirm)
+		t.Errorf("a remove question survived the capture ending: %v", e.confirm)
 	}
 	e.confirm = confirmQuit
 	e, _ = phase(e, privileged.PhaseOff, 3)
@@ -177,7 +177,7 @@ func TestFaultOnTheSmallScreen(t *testing.T) {
 	m, _ := modeThree(t, plainASCII)
 	m, _ = phase(m, privileged.PhaseBlocked, 2)
 	m = m.WithSize(50, 10)
-	if got := m.render(); !strings.HasPrefix(got, "Traffic blocked · ↵ retry · R restore · q quit") {
+	if got := m.render(); !strings.HasPrefix(got, "Traffic blocked - Enter retry - R restore - q quit") {
 		t.Errorf("small blocked screen:\n%s", got)
 	}
 	if next, cmd := press(m, "enter"); cmd == nil || !next.tunBusy {
@@ -192,7 +192,7 @@ func TestFaultOnTheSmallScreen(t *testing.T) {
 	e, _ := modeThree(t, plainASCII)
 	e, _ = phase(e, privileged.PhaseOff, 2)
 	e = e.WithSize(50, 10)
-	if got := e.render(); !strings.HasPrefix(got, "Capture ended · ↵ retry · x disconnect") {
+	if got := e.render(); !strings.HasPrefix(got, "Capture ended - Enter retry - x disconnect") {
 		t.Errorf("small ended screen:\n%s", got)
 	}
 	// Not under a fault, enter does nothing on the small screen, as before.

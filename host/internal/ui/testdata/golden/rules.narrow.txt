@@ -1,0 +1,20 @@
+  1 Servers [2 Routes] 3 Traffic 4 Log 5 Tunnels 6 Settings 
+------------------------------------------------------------
+ Rules of "default" - in use                                
+ youtube.com and every name under it: through the server.   
+                                                            
+   SITE                                   GOES              
+   example.org                            directly          
+   *.ru                                   directly          
+   geoip:ru                               directly          
+>  youtube.com                            through the server
+   news.example.org                       through the server
+   geosite:netflix                        through the server
+   ads.example.net                        blocked           
+   every other site                       directly          
+                                                            
+                                                            
+                                                            
+                                                            
+------------------------------------------------------------
+ Not connected - Local proxy  a add site  ? help  q quit    

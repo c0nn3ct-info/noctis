@@ -1,11 +1,12 @@
- noctis · not connect [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
+ noctis               [1 Servers] 2 Routes 3 Traffic 4 Log 5 Tunnels 6 Settings 
 --------------------------------------------------------------------------------
-  SUBSCRIPTIONS  |   NAME      PROTOCOL   TRANSPORT  LATENCY  STATE             
-  acme       (2) |                                                              
-  Manual     (2) |   No server matches «fra»                                    
-                 |                                                              
-                 |   Press / to change the query, or Esc to clear it.           
-                 |                                                              
+ * Not connected                                               [Connect  Enter] 
+   Local proxy: only apps set to its address, by the rules of "default"         
+   f finds the fastest server in this list - m changes what goes through it     
+--------------------------------------------------------------------------------
+  SUBSCRIPTIONS  |  1 of 2 servers found                                        
+  acme       (0) |    NAME      LATENCY  STATE        PROTOCOL   TRANSPORT      
+  Manual     (1) | >  de-fra-2        -               ss         -              
                  |                                                              
                  |                                                              
                  |                                                              
@@ -20,5 +21,4 @@
                  |                                                              
                  |                                                              
 --------------------------------------------------------------------------------
- not connected · mode 0 (m to change, Enter to connect)                         
- ⌕ fra  ↵ connect  a add  p ping  r refresh  x stop  / filter  ? help  q quit   
+ /fra  Enter connect  f fastest  a add  m reach  / find  ? help  q quit     1/1 

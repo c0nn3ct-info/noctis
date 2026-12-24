@@ -1,12 +1,12 @@
- noctis · not connected · mode  1 Servers 2 Routes 3 Traffic 4 Log 5 Tunnels [6 Settings] 
+ noctis                         1 Servers 2 Routes 3 Traffic 4 Log 5 Tunnels [6 Settings] 
 ------------------------------------------------------------------------------------------
- ▸ Connection     | CONNECTION                                                            
-   Library        | ▸ preferredCore                  ‹ auto ›                             
-   Interface      |     which core to prefer when several can run a server                
-                  |   socksPort                      1080                                 
-                  |                                                                       
-                  |                                                                       
-                  |                                                                       
+   Connection     |   CONNECTION                                                          
+   Library        | > Proxy port         1080                                             
+   Interface      |     The port of the local proxy. With 0 noctis picks one the first    
+                  |     time and uses it from then on, so the address given to apps stays 
+                  |     the same.                                                         
+                  |     noctis config name: socksPort                                     
+                  |   Preferred core     automatic                                        
                   |                                                                       
                   |                                                                       
                   |                                                                       
@@ -20,5 +20,5 @@
                   |                                                                       
                   |                                                                       
 ------------------------------------------------------------------------------------------
- not connected · mode 0 (m to change, Enter to connect)                                   
- ↵ edit  space toggle  tab field  ^s save  esc undo  ? help  q quit                   1/2 
+ Not connected - Local proxy                                                              
+ Enter change  space next value  esc back  ? help  q quit                             1/2 

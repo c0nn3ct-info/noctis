@@ -1,12 +1,12 @@
- noctis · not connect 1 Servers [2 Routes] 3 Traffic 4 Log 5 Tunnels 6 Settings 
+ noctis               1 Servers [2 Routes] 3 Traffic 4 Log 5 Tunnels 6 Settings 
 --------------------------------------------------------------------------------
-    NAME                          SOURCE         RULES                          
-> * default                       user              12                          
-    work                          imported          40                          
-    direct-all                    system             0                          
+ Through the server   *G everything    R by profile    D nothing                
+ All traffic that reaches noctis goes through the server.                       
                                                                                 
-                                                                                
-                                                                                
+   NAME                              SOURCE        RULES                        
+>* default                           own              12                        
+   work                              subscription     40                        
+   direct-all                        built in          0                        
                                                                                 
                                                                                 
                                                                                 
@@ -20,5 +20,5 @@
                                                                                 
                                                                                 
 --------------------------------------------------------------------------------
- not connected · mode 0 (m to change, Enter to connect) · routing: global       
- ↵ use  a new  e rename  f fork  d remove  o details  ? help  q quit        1/3 
+ Not connected - Local proxy                                                    
+ Enter stop using  right rules  a new  i import  e rename  ? help  q quit   1/3 

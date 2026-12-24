@@ -29,6 +29,14 @@ func makeDirs(dir string) error { return os.MkdirAll(dir, DirPerm) }
 // directory as the target.
 func ReplaceFile(from, to string) error { return os.Rename(from, to) }
 
+// RemoveFile and RemoveTree are os.Remove and os.RemoveAll: an open file does
+// not stand in the way of its removal here.
+func RemoveFile(path string) error { return os.Remove(path) }
+func RemoveTree(path string) error { return os.RemoveAll(path) }
+
+// openShared is os.Open: a reader never holds up the file's owner here.
+func openShared(path string) (*os.File, error) { return os.Open(path) }
+
 // createTempFile has nothing to add on unix for a private file: its mode,
 // set before anything is written, is the guard.
 func createTempFile(dir, pattern string, _ bool) (tempFile, error) {

@@ -2,18 +2,22 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"noctis/internal/app"
 	"noctis/internal/compile"
+	"noctis/internal/control"
 	"noctis/internal/domain"
 	"noctis/internal/engine"
 	"noctis/internal/i18n"
+	"noctis/internal/service"
 	"noctis/internal/testcore"
 	"noctis/internal/ui"
 )
@@ -63,6 +67,61 @@ func TestRunningConnMetaAndNext(t *testing.T) {
 	close(ch)
 	if _, ok := c.Next(); ok {
 		t.Errorf("closed stream should end")
+	}
+}
+
+// `noctis stop` in another process asks through the session's mailbox, and only
+// the owner can act on it: the interface hears of it the way it hears of a log
+// line. A mailbox that closes first leaves the session's own events to come.
+func TestRunningConnHearsAStopRequest(t *testing.T) {
+	events, stops := make(chan engine.Event, 1), make(chan control.Request, 1)
+	c := &runningConn{r: &app.Running{Events: events, StopRequests: stops}}
+	stops <- control.Request{Type: "stop"}
+	if ev, ok := c.Next(); !ok || !ev.StopAsked || ev.Exit {
+		t.Errorf("stop request = %+v ok=%v", ev, ok)
+	}
+	close(stops)
+	if ev, ok := c.Next(); !ok || ev != (ui.ConnEvent{}) {
+		t.Errorf("a closed mailbox = %+v ok=%v", ev, ok)
+	}
+	events <- engine.Event{Kind: engine.EventExit, Err: errors.New("exit status 2"), Wanted: true}
+	if ev, ok := c.Next(); !ok || !ev.Exit || !ev.Wanted || ev.Err != "exit status 2" {
+		t.Errorf("exit after the mailbox = %+v ok=%v", ev, ok)
+	}
+}
+
+// The routing mode is read from the store each time: choosing a profile changes
+// it, and so does another process.
+func TestAppServiceRoutingMode(t *testing.T) {
+	sandbox(t)
+	a, err := app.Open(app.Options{Env: osEnv(), Cat: i18n.Default})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	svc := appService{a}
+	if err := svc.SetRoutingMode("global"); err != nil {
+		t.Fatalf("SetRoutingMode: %v", err)
+	}
+	if mode, err := svc.RoutingMode(); err != nil || mode != "global" {
+		t.Errorf("RoutingMode = %q (%v)", mode, err)
+	}
+	if err := os.WriteFile(a.Store.Path(), []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.RoutingMode(); err == nil {
+		t.Error("an unreadable store has a routing mode")
+	}
+}
+
+// A terminal that does not answer about its background may still have said it in
+// the environment.
+func TestThemeFallback(t *testing.T) {
+	for hint, want := range map[string]string{
+		"": "", "15": "", "15;0": "dark", "0;15": "light", "0;7": "light", "0;default;15": "light", "12;8": "dark",
+	} {
+		if got := themeFallback(hint); got != want {
+			t.Errorf("COLORFGBG=%q gives %q, want %q", hint, got, want)
+		}
 	}
 }
 
@@ -152,7 +211,7 @@ func TestAppServiceProfiles(t *testing.T) {
 		t.Fatalf("open: %v", err)
 	}
 	svc := appService{a}
-	if err := svc.CreateProfile("work"); err != nil {
+	if _, err := svc.CreateProfile("work"); err != nil {
 		t.Fatalf("CreateProfile: %v", err)
 	}
 	profiles, err := svc.ListProfiles()
@@ -181,7 +240,7 @@ func TestAppServiceProfiles(t *testing.T) {
 	if d, _ := svc.ShowProfile(id); d.Name != "office" {
 		t.Errorf("rename did not take: %q", d.Name)
 	}
-	if err := svc.ForkProfile(id, "office copy"); err != nil {
+	if _, err := svc.ForkProfile(id, "office copy"); err != nil {
 		t.Fatalf("ForkProfile: %v", err)
 	}
 	if err := svc.ClearProfile(); err != nil {
@@ -194,7 +253,7 @@ func TestAppServiceProfiles(t *testing.T) {
 		t.Error("the removed profile still resolves")
 	}
 	// A duplicate name is refused rather than silently making a second one.
-	if err := svc.CreateProfile("office copy"); err == nil {
+	if _, err := svc.CreateProfile("office copy"); err == nil {
 		t.Error("a duplicate name was accepted")
 	}
 }
@@ -286,7 +345,7 @@ func TestAppServiceProfileFiles(t *testing.T) {
 		t.Fatalf("open: %v", err)
 	}
 	svc := appService{a}
-	if err := svc.CreateProfile("shipping"); err != nil {
+	if _, err := svc.CreateProfile("shipping"); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	profiles, _ := svc.ListProfiles()
@@ -411,11 +470,11 @@ func TestAppServiceNarrowingAdapters(t *testing.T) {
 		t.Error("a bad value was accepted")
 	}
 	// With no subscriptions, refreshing all is a no-op that does not error.
-	if err := svc.RefreshAll(context.Background()); err != nil {
+	if _, err := svc.RefreshAll(context.Background()); err != nil {
 		t.Errorf("RefreshAll: %v", err)
 	}
 	// A subscription that is not there is a refusal, not a silent success.
-	if err := svc.RefreshSubscription(context.Background(), "nope"); err == nil {
+	if _, err := svc.RefreshSubscription(context.Background(), "nope"); err == nil {
 		t.Error("refreshing a missing subscription did not error")
 	}
 }
@@ -468,8 +527,66 @@ func TestAppServiceTUNSupported(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	// No privileged component is installed, so TUN is unsupported with a reason.
-	if ok, reason := (appService{a}).TUNSupported(); ok || reason == "" {
-		t.Errorf("TUNSupported = %v %q, want false with a reason", ok, reason)
+	if !app.ModeThreeSupported(runtime.GOOS) {
+		t.Skip("mode 3 does not exist here")
+	}
+	// The reason is said to a reader of a screen: what is missing and what puts it
+	// right, without the socket it was looked for on.
+	for want, probe := range map[string]serviceProbeStub{
+		"tui.reach.service.absent":  {},
+		"tui.reach.service.stopped": {installed: true},
+	} {
+		a.Service = probe
+		if ok, reason := (appService{a}).TUNSupported(); ok || reason != i18n.Default.T(want) {
+			t.Errorf("TUNSupported = %v %q, want %s", ok, reason, want)
+		}
+	}
+	// Switched off by its owner is said the way the diagnostic says it.
+	a.Service = serviceProbeStub{installed: true, disabled: true}
+	_, why := a.TUNSupported()
+	if ok, reason := (appService{a}).TUNSupported(); ok || reason == "" || reason != why {
+		t.Errorf("switched off: %v %q", ok, reason)
+	}
+}
+
+// serviceProbeStub is a machine's service as a test wants it.
+type serviceProbeStub struct{ installed, disabled bool }
+
+func (serviceProbeStub) Layout() service.Layout { return service.Layout{} }
+func (p serviceProbeStub) Installed() bool      { return p.installed }
+func (p serviceProbeStub) Disabled() bool       { return p.disabled }
+func (serviceProbeStub) SiblingBuild() string   { return "" }
+
+// The commands c copies are in the language of the shell the reader is in, and a
+// session that captures the machine has no address to put in them.
+func TestShellSetup(t *testing.T) {
+	r := &app.Running{Endpoints: []compile.Endpoint{{Kind: compile.EndpointMixed, Listen: "127.0.0.1", Port: 21080}}}
+	for shell, want := range map[string]string{
+		"/usr/local/bin/fish": "set -gx http_proxy", "/bin/zsh": "export http_proxy", "": "",
+	} {
+		t.Setenv("SHELL", shell)
+		got := shellSetup(r)
+		if got == "" || !strings.Contains(got, want) || !strings.Contains(got, "127.0.0.1:21080") {
+			t.Errorf("SHELL=%q gives %q", shell, got)
+		}
+	}
+	if meta := (&runningConn{r: r}).Meta(); meta.Shell == "" {
+		t.Error("the interface is not told the commands")
+	}
+	r.System = 3
+	if got := shellSetup(r); got != "" {
+		t.Errorf("a capture gives %q", got)
+	}
+	if got := shellSetup(&app.Running{}); got != "" {
+		t.Errorf("a session with no address gives %q", got)
+	}
+}
+
+// The interface's question goes to the session. One whose routing sends nothing
+// through its server says it cannot tell.
+func TestRunningConnCheck(t *testing.T) {
+	r := &app.Running{Core: domain.Core("sing-box"), Mode: domain.RoutingDirect}
+	if res := (&runningConn{r: r}).Check(context.Background()); res.Known {
+		t.Errorf("a direct session was asked: %+v", res)
 	}
 }

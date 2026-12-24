@@ -123,10 +123,11 @@ func TestPasteGoesToTheOpenField(t *testing.T) {
 	}
 
 	e := plainModel().buildEditor(&domain.Server{ID: "1", Name: "one", Protocol: "vless", Host: "h", Port: 443})
-	if got := e.paste("ignored"); got.editFields[0].value.value != "one" {
-		t.Errorf("a closed editor row took a paste: %q", got.editFields[0].value.value)
+	e.editCursor = 1 // the protocol
+	if got := e.paste("ignored"); got.editFields[1].fixed != "vless" || got.editFields[1].value.value != "" {
+		t.Errorf("a read-only row took a paste: %q", got.editFields[1].value.value)
 	}
-	e.editActive = true
+	e.editCursor = 0
 	if got := e.paste("-2"); got.editFields[e.editCursor].value.value != e.editFields[e.editCursor].value.value+"-2" {
 		t.Errorf("editor row = %q", got.editFields[e.editCursor].value.value)
 	}
@@ -186,11 +187,10 @@ func TestAddSubscriptionFlow(t *testing.T) {
 	}
 	m := tea.Model(addModel(svc))
 	m, _ = m.Update(keyPress("a"))
-	m, _ = m.Update(keyPress("tab"))
-	if !m.(Model).addSub || !strings.Contains(m.(Model).render(), "Add a subscription") {
-		t.Fatalf("tab did not switch to the subscription kind:\n%s", m.(Model).render())
-	}
 	m = typeKeys(m, "https://panel.example/sub")
+	if !m.(Model).addSub || !strings.Contains(m.(Model).render(), "A subscription address.") {
+		t.Fatalf("a panel's link was not read as a subscription:\n%s", m.(Model).render())
+	}
 	m, cmd := m.Update(keyPress("enter"))
 	if cmd == nil || !m.(Model).addBusy {
 		t.Fatal("enter did not start the fetch")
@@ -214,12 +214,6 @@ func TestAddSubscriptionFlow(t *testing.T) {
 	// Esc gives up on the fetch; its answer then changes nothing it should not.
 	m = tea.Model(addModel(svc))
 	m, _ = m.Update(keyPress("a"))
-	m, _ = m.Update(keyPress("tab"))
-	m, _ = m.Update(keyPress("tab"))
-	if m.(Model).addSub {
-		t.Error("a second tab did not switch back")
-	}
-	m, _ = m.Update(keyPress("tab"))
 	m = typeKeys(m, "https://p/s")
 	m, _ = m.Update(keyPress("enter"))
 	if m, _ = m.Update(keyPress("esc")); m.(Model).adding || m.(Model).addBusy {
@@ -387,7 +381,7 @@ func TestNarrowRemovesSubscriptionFromPalette(t *testing.T) {
 	open := func(m Model) tea.Model {
 		var tm tea.Model = m
 		tm, _ = tm.Update(keyPress("ctrl+p"))
-		return typeKeys(tm, "remove this sub")
+		return typeKeys(tm, "remove the sub")
 	}
 	tm := open(m)
 	if n := len(tm.(Model).paletteFiltered()); n != 1 {

@@ -22,6 +22,10 @@ var PingTimeout = 5 * time.Second
 // socket per server all at once.
 const pingConcurrency = 16
 
+// pingSlot is how long an unanswered connect keeps the next one waiting. A var,
+// so a test need not wait.
+var pingSlot = time.Second
+
 // dialContext is the seam a test replaces, so the suite never opens a socket.
 var dialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 	var d net.Dialer
@@ -47,39 +51,72 @@ type PingResult struct {
 // stored order for all); the dials run concurrently under a cap, and a
 // cancelled context ends the in-flight ones.
 func (a *App) Ping(ctx context.Context, refs []string, timeout time.Duration) ([]PingResult, error) {
-	if timeout <= 0 {
-		timeout = PingTimeout
-	}
-	st, err := a.Store.Read()
+	servers, err := a.pingTargets(refs)
 	if err != nil {
 		return nil, err
 	}
-	var servers []*domain.Server
-	if len(refs) == 0 {
-		servers = st.Servers
-	} else {
-		for _, ref := range refs {
-			s, err := resolve(st, ref)
-			if err != nil {
-				return nil, err
-			}
-			servers = append(servers, s)
-		}
-	}
 	results := make([]PingResult, len(servers))
-	sem := make(chan struct{}, pingConcurrency)
+	pingEach(ctx, servers, timeout, func(i int, r PingResult) { results[i] = r }, func() {})
+	return results, nil
+}
+
+// PingEach is Ping for a caller that shows each answer as it comes. result is
+// called for every server, from several goroutines; sent is called once, when the
+// last connect has gone out: from then on, one that has not answered in the time
+// the quickest took is slower than it.
+func (a *App) PingEach(ctx context.Context, refs []string, result func(PingResult), sent func()) error {
+	servers, err := a.pingTargets(refs)
+	if err != nil {
+		return err
+	}
+	pingEach(ctx, servers, 0, func(_ int, r PingResult) { result(r) }, sent)
+	return nil
+}
+
+func (a *App) pingTargets(refs []string) ([]*domain.Server, error) {
+	st, err := a.Store.Read()
+	if err != nil || len(refs) == 0 {
+		if err != nil {
+			return nil, err
+		}
+		return st.Servers, nil
+	}
+	servers := make([]*domain.Server, 0, len(refs))
+	for _, ref := range refs {
+		s, err := resolve(st, ref)
+		if err != nil {
+			return nil, err
+		}
+		servers = append(servers, s)
+	}
+	return servers, nil
+}
+
+// pingEach runs the connects, at most pingConcurrency of them at once to begin
+// with. One that has gone unanswered for pingSlot gives its place to the next and
+// is waited for all the same: a few dead servers would otherwise hold a long list
+// for the whole timeout, round after round.
+func pingEach(ctx context.Context, servers []*domain.Server, timeout time.Duration, result func(int, PingResult), sent func()) {
+	if timeout <= 0 {
+		timeout = PingTimeout
+	}
+	slots := make(chan struct{}, pingConcurrency)
 	var wg sync.WaitGroup
 	for i, s := range servers {
+		slots <- struct{}{}
+		var once sync.Once
+		release := func() { once.Do(func() { <-slots }) }
 		wg.Add(1)
-		go func(i int, s *domain.Server) {
+		go func() {
 			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			results[i] = pingOne(ctx, s, timeout)
-		}(i, s)
+			defer release()
+			late := time.AfterFunc(pingSlot, release)
+			defer late.Stop()
+			result(i, pingOne(ctx, s, timeout))
+		}()
 	}
+	sent()
 	wg.Wait()
-	return results, nil
 }
 
 func pingOne(ctx context.Context, s *domain.Server, timeout time.Duration) PingResult {

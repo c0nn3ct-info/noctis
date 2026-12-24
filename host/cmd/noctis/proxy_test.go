@@ -26,7 +26,9 @@ func useFakeNetworksetup(t *testing.T) string {
 	}
 	dir := t.TempDir()
 	wrapper := filepath.Join(dir, "networksetup")
-	if err := os.WriteFile(wrapper, []byte("#!/bin/sh\nNOCTIS_FAKE_NETWORKSETUP=1 NOCTIS_NETWORKSETUP_STATE="+dir+"/state exec "+exe+" \"$@\"\n"), 0o755); err != nil {
+	// A binary built with -race sleeps for a second as it exits, and one session
+	// runs this one dozens of times.
+	if err := os.WriteFile(wrapper, []byte("#!/bin/sh\nGORACE=atexit_sleep_ms=0 NOCTIS_FAKE_NETWORKSETUP=1 NOCTIS_NETWORKSETUP_STATE="+dir+"/state exec "+exe+" \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("NOCTIS_NETWORKSETUP", wrapper)
@@ -81,9 +83,7 @@ func TestUpSystem2RoundTrip(t *testing.T) {
 	exec(t, "add", trojanLink)
 	out, errw, cancel, done := startUp(t, "--system", "2", "Frankfurt")
 	// While it runs, the machine points at the session's port.
-	if !strings.Contains(out.String(), "system proxy: the machine's") {
-		t.Errorf("header:\n%s", out.String())
-	}
+	waitSays(t, out, "system proxy: the machine's")
 	pout, _, _ := exec(t, "proxy")
 	if !strings.Contains(pout, "http 127.0.0.1:") {
 		t.Errorf("machine not applied while up:\n%s", pout)

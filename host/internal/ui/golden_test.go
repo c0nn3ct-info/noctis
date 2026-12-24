@@ -1,11 +1,13 @@
 package ui
 
 import (
+	"errors"
 	"flag"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	xansi "github.com/charmbracelet/x/ansi"
 
@@ -14,6 +16,7 @@ import (
 	"noctis/internal/i18n"
 	"noctis/internal/present"
 	"noctis/internal/privileged"
+	"noctis/internal/store"
 )
 
 // The golden grid (§10.3): a deterministic frame is a function of
@@ -55,7 +58,7 @@ var (
 		{Group: "interface", Name: "glyphs", Value: "unicode", Choices: []string{"unicode", "ascii"}, Help: "box-drawing and icons, or plain ASCII"},
 	}
 	goldenSessions = []Session{
-		{ID: "5e55i0n1", Surface: "socks", Core: "sing-box", Mode: 0, Lifecycle: "active", Alive: true},
+		{ID: "5e55i0n1", Surface: "run", Core: "sing-box", Mode: 0, Lifecycle: "active", Alive: true},
 		{ID: "dead5e55", Surface: "system", Core: "xray", Mode: 2, Lifecycle: "active", Alive: false},
 	}
 )
@@ -80,6 +83,40 @@ func base(prof present.Profile, w, h int) Model {
 
 // connected attaches a live session on the first server, so the header reads
 // CONNECTED and its row reads ACTIVE.
+// rulesStates is the page of one profile's rules in each state it has.
+func rulesStates(m Model) map[string]Model {
+	profiles := append([]app.ProfileSummary(nil), goldenProfiles...)
+	profiles[1].Subscription = "acme"
+	m = m.WithProfiles(profiles)
+	m.screen = ScreenRoutes
+	open := func(id string, d app.ProfileDetail) Model {
+		o, _ := m.openRules(id)
+		d.ID = id
+		next, _ := o.Update(profileDetailMsg{id: id, detail: d})
+		return next.(Model)
+	}
+	home := app.ProfileDetail{ProfileSummary: app.ProfileSummary{Final: "direct"},
+		ProxyDomains: []string{"youtube.com", "news.example.org"}, ProxyGeosite: []string{"netflix"},
+		DirectDomains: []string{"example.org", "*.ru"}, DirectGeoIP: []string{"ru"}, BlockDomains: []string{"ads.example.net"}}
+	page := open(profiles[0].ID, home)
+	page.cursor = 3
+	covered, rest, live := page, page, connected(page, "sing-box")
+	covered.cursor = 4
+	rest.cursor = 7
+	live.ruleStore.dirty = true
+	add, typed, bad, edit := page, page, page, page
+	add.ruleForm = ruleForm{open: true, to: "proxy"}
+	typed.ruleForm = ruleForm{open: true, to: "direct", input: newInput("https://www.example.com/a/page?x=1", false)}
+	bad.ruleForm = ruleForm{open: true, to: "proxy", input: newInput("example.com 10.0.0.1", false)}
+	edit.ruleForm = ruleForm{open: true, to: "block", from: &ruleRow{"block", "geosite", "ads"}, input: newInput("geosite:category", false)}
+	return map[string]Model{
+		"page": page, "covered": covered, "rest": rest, "live": live,
+		"empty":        open(profiles[2].ID, app.ProfileDetail{ProfileSummary: app.ProfileSummary{Final: "direct"}}),
+		"subscription": open(profiles[1].ID, home),
+		"add":          add, "typed": typed, "bad": bad, "edit": edit,
+	}
+}
+
 func connected(m Model, core string) Model {
 	m.conn = newFakeConn("nl-ams-1")
 	m.connMeta = ConnMeta{ServerID: "aaaa1111", Server: "nl-ams-1", Core: core,
@@ -96,6 +133,67 @@ var (
 // themed is a coloured profile, so a golden captures the ANSI a theme emits.
 func themedProfile(name string) present.Profile {
 	return present.Profile{Color: present.Color256, Glyphs: present.GlyphUnicode, Theme: name}
+}
+
+// goldenNow is the grid's clock, and goldenSubs the subscription seen from it:
+// fetched two hours ago, with most of its traffic gone and three days left.
+var (
+	goldenNow  = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	goldenSubs = []app.SubscriptionSummary{{
+		ID: "s-acme", Name: "acme", URL: "https://panel.example/sub", Servers: 2,
+		LastAttemptAt: goldenNow.Add(-2 * time.Hour).Unix(), LastSucceededAt: goldenNow.Add(-2 * time.Hour).Unix(),
+		Usage: &domain.Usage{Upload: 2 << 30, Download: 93 << 30, Total: 100 << 30, Expire: goldenNow.Add(80 * time.Hour).Unix()},
+	}}
+)
+
+// cardStates is every state the connection card has, over one model.
+func cardStates(m Model) map[string]Model {
+	m = m.WithClock(goldenNow)
+	live := func(mode int) Model {
+		c := connected(m, "sing-box")
+		c.mode, c.connMeta.Mode, c.connectedAt = mode, mode, goldenNow.Add(-83*time.Minute)
+		return c
+	}
+	connecting := m
+	connecting.connecting, connecting.connectID, connecting.connectAt = true, "aaaa1111", goldenNow.Add(-4*time.Second)
+	cancelling := connecting
+	cancelling.cancelling = true
+	stopping := live(0)
+	stopping.stopping = true
+	switching := stopping
+	switching.pendingConnect = "bbbb2222"
+	failed := m
+	failed.fail("aaaa1111", "nl-ams-1", "the core did not answer within 10 seconds", errors.New("timeout"))
+	crashed := m
+	crashed.fail("aaaa1111", "nl-ams-1", "the core exited: exit status 2", nil)
+	direct := live(0)
+	direct.routing = "direct"
+	// The test through the server: out for the first time, answered, answered with
+	// no address, and not answered in each reach.
+	testing := live(0)
+	testing.live.out = true
+	answered := live(0)
+	answered.live.state, answered.live.at = checkOK, goldenNow.Add(-2*time.Minute)
+	answered.live.res = app.CheckResult{Known: true, OK: true, LatencyMs: 84, Address: "203.0.113.7", Country: "NL"}
+	answeredSystem := answered
+	answeredSystem.mode, answeredSystem.connMeta.Mode = 2, 2
+	answeredSystem.live.res = app.CheckResult{Known: true, OK: true, LatencyMs: 84}
+	deaf := func(mode int) Model {
+		d := live(mode)
+		d.live.state, d.live.at = checkBad, goldenNow
+		d.live.res = app.CheckResult{Known: true, Err: "EOF"}
+		d.live.log = []string{"ERROR open connection to cp.cloudflare.com:443: reality verification failed"}
+		return d
+	}
+	unsupported := m
+	unsupported.cursor = 1
+	return map[string]Model{
+		"idle": m, "connecting": connecting, "cancelling": cancelling, "stopping": stopping, "switching": switching,
+		"local": live(0), "system": live(2), "machine": live(3), "direct": direct,
+		"failed": failed, "crashed": crashed, "unsupported": unsupported,
+		"testing": testing, "answered": answered, "answered-system": answeredSystem,
+		"deaf": deaf(0), "deaf-system": deaf(2), "deaf-machine": deaf(3),
+	}
 }
 
 func goldenCases() map[string]Model {
@@ -229,12 +327,22 @@ func goldenCases() map[string]Model {
 
 	// Filter: typing, held, and no match.
 	filtering := base(plainASCII, 80, 24)
-	filtering.filtering, filtering.filter = true, "fra"
+	filtering.openSearch()
+	filtering.filterInput = newInput("fra", false)
+	filtering.search()
 	cases["filter.typing"] = filtering
 
 	held := base(plainASCII, 80, 24)
-	held.filter = "fra"
+	held.filter, held.subCursor = "fra", 1
 	cases["filter.held"] = held
+
+	// One list on a narrow screen: the other's matches have no column to be in.
+	narrow := base(plainASCII, 60, 24)
+	narrow.filter = "v"
+	cases["filter.narrow"] = narrow
+	elsewhere := base(plainASCII, 80, 24)
+	elsewhere.filter = "germany"
+	cases["filter.elsewhere"] = elsewhere
 
 	nomatch := base(plainASCII, 80, 24)
 	nomatch.filter = "zzzz"
@@ -293,10 +401,54 @@ func goldenCases() map[string]Model {
 	routesGlobal.screen = ScreenRoutes
 	cases["status.routing-global"] = routesGlobal
 
+	// The connection card in every state it has, on the full-height frame, and the
+	// ladder it goes down: two lines below 24 rows, none below 18.
+	for name, m := range cardStates(base(plainASCII, 80, 24)) {
+		cases["card."+name] = m
+	}
+	cases["card.short-connected"] = cardStates(base(plainASCII, 80, 18))["system"]
+	cases["card.short-failed"] = cardStates(base(plainASCII, 80, 18))["failed"]
+	cases["card.none-connected"] = cardStates(base(plainASCII, 80, 17))["system"]
+	cases["card.none-failed"] = cardStates(base(plainASCII, 80, 17))["failed"]
+	cases["card.narrow"] = cardStates(base(plainASCII, 60, 24))["local"]
+	cases["card.narrow-answered"] = cardStates(base(plainASCII, 60, 24))["answered"]
+	cases["card.narrow-deaf"] = cardStates(base(plainASCII, 60, 24))["deaf-system"]
+	cases["card.short-deaf"] = cardStates(base(plainASCII, 80, 18))["deaf"]
+	cases["card.none-deaf"] = cardStates(base(plainASCII, 80, 17))["deaf"]
+	for _, state := range []string{"answered", "deaf"} {
+		m := cardStates(base(plainASCII, 80, 24))[state]
+		m.screen = ScreenTraffic
+		cases["traffic."+state] = m
+	}
+
+	// A subscription's own line: what is left of it, in full beside the left pane
+	// and led by its name where there is none; and a fetch that failed.
+	cases["group.split"] = base(plainASCII, 100, 24).WithClock(goldenNow).WithSubscriptions(goldenSubs)
+	cases["group.narrow"] = base(plainASCII, 60, 24).WithClock(goldenNow).WithSubscriptions(goldenSubs)
+	failedSub := goldenSubs[0]
+	failedSub.LastError = &store.SubscriptionError{Message: "the panel answered 503"}
+	failedSub.LastAttemptAt = goldenNow.Unix()
+	cases["group.failed"] = base(plainASCII, 100, 24).WithClock(goldenNow).WithSubscriptions([]app.SubscriptionSummary{failedSub})
+
+	// The choice of how far a connection reaches: with the whole machine on
+	// offer, without it, and with a session the choice would restart.
+	reach := base(plainASCII, 80, 24).WithTUN(true, "")
+	reach.picking, reach.pickCursor = true, 1
+	cases["overlay.reach"] = reach
+	reachOff := base(plainASCII, 80, 24).WithTUN(false, "The privileged service is not installed: noctis tun install.")
+	reachOff.picking, reachOff.pickCursor = true, 2
+	cases["overlay.reach-off"] = reachOff
+	reachFirst := base(plainASCII, 80, 24).WithTUN(true, "").WithFirstConnection(true)
+	reachFirst.picking, reachFirst.pickCursor, reachFirst.pickFor, reachFirst.pickKeep = true, 1, "aaaa1111", true
+	cases["overlay.reach-first"] = reachFirst
+	reachLive := cardStates(base(plainASCII, 80, 24).WithTUN(true, ""))["local"]
+	reachLive.picking = true
+	cases["overlay.reach-connected"] = reachLive
+
 	// Theme: the servers list in each theme, coloured, so the ANSI is captured.
-	// `auto` is the unanswered background probe: terminal-default colours on the
-	// flat path, because guessing dark or light would be a coin toss (§5.10).
-	for _, name := range []string{"dark", "light", "high-contrast", "mono", "auto"} {
+	// `auto` draws nothing until the terminal has said what its background is
+	// (theme_test.go), and then one of these.
+	for _, name := range []string{"dark", "light", "high-contrast", "mono"} {
 		cases["theme."+name] = base(themedProfile(name), 80, 24)
 	}
 
@@ -335,6 +487,24 @@ func goldenCases() map[string]Model {
 	seedTraffic(&richConn)
 	cases["rich.connected"] = richConn // header pill + speeds + ACTIVE row
 
+	for name, m := range cardStates(richBase(80, 24)) {
+		cases["rich.card-"+name] = m
+	}
+	richReach := richBase(80, 24).WithTUN(true, "")
+	richReach.picking = true
+	cases["rich.reach"] = richReach
+	richGroup := richBase(110, 24).WithClock(goldenNow).WithSubscriptions(goldenSubs)
+	richGroup.sortLatency = true
+	richGroup.latency = map[string]app.PingResult{
+		"aaaa1111": {ID: "aaaa1111", OK: true, LatencyMs: 412},
+		"cccc3333": {ID: "cccc3333", Error: "timeout"},
+	}
+	cases["rich.group"] = richGroup
+	richLight := cardStates(New(i18n.Default, present.Profile{Color: present.ColorTrue, Glyphs: present.GlyphUnicode, Theme: "light"}).
+		WithSize(80, 24).WithRouting("rules").WithServers(goldenServers).WithProfiles(goldenProfiles))["local"]
+	cases["rich.light"] = richLight
+	cases["rich.welcome"] = New(i18n.Default, richDark).WithSize(80, 24)
+
 	richTraf := richConn
 	richTraf.screen = ScreenTraffic
 	cases["rich.traffic"] = richTraf
@@ -342,6 +512,14 @@ func goldenCases() map[string]Model {
 	richRoutes := richBase(100, 24)
 	richRoutes.screen = ScreenRoutes
 	cases["rich.routes"] = richRoutes
+	for name, m := range rulesStates(richBase(100, 24)) {
+		cases["rich.rules-"+name] = m
+	}
+	for name, m := range rulesStates(base(plainASCII, 80, 24)) {
+		cases["rules."+name] = m
+	}
+	cases["rules.narrow"] = rulesStates(base(plainASCII, 60, 20))["page"]
+	cases["rules.narrow-add"] = rulesStates(base(plainASCII, 60, 20))["add"]
 
 	richTunnels := richBase(100, 24)
 	richTunnels.screen = ScreenTunnels
@@ -409,7 +587,7 @@ func goldenCases() map[string]Model {
 		Transport:   &domain.Transport{Type: "quic-ish"},
 		Unsupported: []string{"no core runs this"},
 	})
-	richEditor.editCursor, richEditor.editActive = 2, true
+	richEditor.editCursor = 2
 	cases["rich.edit"] = richEditor
 
 	richHelp := richBase(80, 24)
@@ -447,6 +625,13 @@ func goldenCases() map[string]Model {
 	tunRecovering := tunBlocked(base(plainASCII, 80, 24))
 	tunRecovering.tunPhase = privileged.PhaseRecovering
 	cases["servers.tun-recovering"] = tunRecovering
+	// A network the service holds closed for a session that is not here.
+	graceHeld := base(plainUnicode, 100, 30)
+	graceHeld.held = heldGrace
+	cases["servers.held"] = graceHeld
+	stuck := base(plainASCII, 80, 24)
+	stuck.held = heldStuck
+	cases["servers.held-stuck"] = stuck
 	cases["rich.tun-blocked"] = tunBlocked(richBase(80, 24))
 	richTunFailed := tunBlocked(richBase(80, 24))
 	richTunFailed.tunRestoreFailed, richTunFailed.tunDetail = true, "the anchor would not flush"

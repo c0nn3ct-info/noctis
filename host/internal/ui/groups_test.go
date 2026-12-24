@@ -230,9 +230,11 @@ func TestConnectFromServersPane(t *testing.T) {
 	}
 }
 
-func TestGroupServerIDsCoversAll(t *testing.T) {
-	if ids := groupedModel().groupServerIDs("sub:s1"); len(ids) != 2 {
-		t.Errorf("group ids = %v, want two", ids)
+func TestGroupServersCoversFilteredOut(t *testing.T) {
+	m := groupedModel()
+	m.filter = "ams-1"
+	if got := m.groupServers("sub:s1"); len(got) != 2 {
+		t.Errorf("group = %v, want both servers whatever the filter hides", got)
 	}
 }
 

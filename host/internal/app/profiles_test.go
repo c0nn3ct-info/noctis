@@ -190,6 +190,8 @@ func TestShowProfileDetail(t *testing.T) {
 		p := st.RoutingProfileByID(src.ID)
 		p.Routing.ProxyDomains = []string{"a.example", "b.example"}
 		p.Routing.DirectGeoIP = []string{"private"}
+		// The extension's editor writes this into every profile; it is not what
+		// the traffic does, so it is not what is reported.
 		p.Routing.Final = "proxy"
 		p.Routing.RuleOrder = domain.ParseRuleOrder("proxy-direct-block")
 		return nil
@@ -201,7 +203,7 @@ func TestShowProfileDetail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Rules != 3 || d.Final != "proxy" || len(d.ProxyDomains) != 2 || len(d.DirectGeoIP) != 1 {
+	if d.Rules != 3 || d.Final != "direct" || len(d.ProxyDomains) != 2 || len(d.DirectGeoIP) != 1 {
 		t.Errorf("detail = %+v", d)
 	}
 }
@@ -326,7 +328,7 @@ func TestEditProfileRejections(t *testing.T) {
 	}
 	// A rejected edit wrote nothing: the profile is still named P with no rules.
 	d, _ := a.ShowProfile("P")
-	if d.Name != "P" || d.Rules != 0 || d.Final != "" {
+	if d.Name != "P" || d.Rules != 0 || d.Final != "direct" {
 		t.Errorf("a rejected edit leaked: %+v", d)
 	}
 }
